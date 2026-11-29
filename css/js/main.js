@@ -14614,3 +14614,224 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
     setInterval(mountLogoutDockBtn, 600);
     setTimeout(mountLogoutDockBtn, 200);
 })();
+// ============================================================================
+// [57] 📧 배지 파트너 리포트 지정일 자동 메일 발송 설정 UI 패치 [Version-1.0]
+// - 표시설정(톱니바퀴)의 배지 달성률 기준(%) 자동 연동 + 지정일/매월 반복 예약 + 즉시 테스트 발송
+// ============================================================================
+(function initBadgeReportMailModalV1_0() {
+    // 표시설정(톱니바퀴)에서 저장된 배지 달성률 기준(%) 자동 읽기
+    function readDisplaySettingsBadgeThreshold() {
+        var promoPct = 50;
+        var maintPct = 50;
+        try {
+            var keys = Object.keys(localStorage);
+            for (var i = 0; i < keys.length; i++) {
+                var k = keys[i];
+                if (/badge|display|setting|promo|maint/i.test(k)) {
+                    var raw = localStorage.getItem(k);
+                    if (!raw) continue;
+                    if (/^\d+$/.test(raw.trim())) {
+                        var num = parseInt(raw.trim(), 10);
+                        if (/maint|유지/i.test(k)) maintPct = num;
+                        else if (/promo|승급|badge/i.test(k)) promoPct = num;
+                    } else if (raw.trim().startsWith('{')) {
+                        var obj = JSON.parse(raw);
+                        if (typeof obj.promoThreshold === 'number') promoPct = obj.promoThreshold;
+                        if (typeof obj.maintThreshold === 'number') maintPct = obj.maintThreshold;
+                        if (typeof obj.badgeMinPct === 'number') { promoPct = obj.badgeMinPct; maintPct = obj.badgeMinPct; }
+                        if (typeof obj.minBadgePercent === 'number') { promoPct = obj.minBadgePercent; maintPct = obj.minBadgePercent; }
+                    }
+                }
+            }
+        } catch (e) {}
+        return { promoPct: promoPct, maintPct: maintPct };
+    }
+
+    window.openBadgeReportMailModal = async function() {
+        var existing = document.getElementById('bs-badge-mail-modal');
+        if (existing) existing.remove();
+
+        var localPct = readDisplaySettingsBadgeThreshold();
+        var todayIso = new Date().toISOString().slice(0, 10);
+
+        var overlay = document.createElement('div');
+        overlay.id = 'bs-badge-mail-modal';
+        overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.68); backdrop-filter:blur(2px); z-index:2147483640; display:flex; align-items:center; justify-content:center; padding:16px;';
+
+        overlay.innerHTML = [
+            '<div onclick="event.stopPropagation()" style="width:500px; max-width:95vw; background:#111827; border:1.5px solid #10b981; border-radius:12px; box-shadow:0 25px 60px rgba(0,0,0,0.9); overflow:hidden; color:#f8fafc;">',
+            '  <div style="height:44px; background:#1e293b; border-bottom:1px solid #334155; display:flex; align-items:center; justify-content:space-between; padding:0 16px;">',
+            '    <strong style="font-size:14px; color:#34d399;">📧 배지 파트너 리포트 자동 메일 발송</strong>',
+            '    <button type="button" id="bs-bm-close" style="background:#334155; border:1px solid #475569; color:#e2e8f0; border-radius:5px; padding:3px 9px; font-size:11.5px; font-weight:700; cursor:pointer;">닫기 ✕</button>',
+            '  </div>',
+            '  <div style="padding:16px; display:flex; flex-direction:column; gap:12px; font-size:12.5px;">',
+            '    <div id="bs-bm-smtp-warn" style="display:none; padding:8px 10px; background:rgba(239,68,68,0.16); border:1px solid #ef4444; border-radius:6px; color:#fca5a5; font-size:11.5px;">⚠️ 백엔드 .env에 SMTP_USER / SMTP_PASS 설정이 필요합니다.</div>',
+            '    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:700; color:#e2e8f0;">',
+            '      <input type="checkbox" id="bs-bm-enabled" style="width:16px; height:16px; accent-color:#10b981;">',
+            '      <span>지정일 자동 메일 발송 활성화</span>',
+            '    </label>',
+            '    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">',
+            '      <div>',
+            '        <div style="color:#94a3b8; font-size:11px; margin-bottom:4px;">발송 주기</div>',
+            '        <select id="bs-bm-type" style="width:100%; padding:8px; background:#0f172a; border:1px solid #4b5563; border-radius:6px; color:#fff;">',
+            '          <option value="specific">특정 지정일 (1회)</option>',
+            '          <option value="monthly">매월 지정일 반복</option>',
+            '        </select>',
+            '      </div>',
+            '      <div>',
+            '        <div style="color:#94a3b8; font-size:11px; margin-bottom:4px;">발송 시각 (24시간제)</div>',
+            '        <input type="time" id="bs-bm-time" value="09:00" style="width:100%; padding:7px 8px; background:#0f172a; border:1px solid #4b5563; border-radius:6px; color:#fff;">',
+            '      </div>',
+            '    </div>',
+            '    <div id="bs-bm-date-wrap">',
+            '      <div style="color:#94a3b8; font-size:11px; margin-bottom:4px;">발송 지정일 (YYYY-MM-DD)</div>',
+            '      <input type="date" id="bs-bm-date" value="' + todayIso + '" style="width:100%; padding:8px; background:#0f172a; border:1px solid #4b5563; border-radius:6px; color:#fff;">',
+            '    </div>',
+            '    <div id="bs-bm-monthly-wrap" style="display:none;">',
+            '      <div style="color:#94a3b8; font-size:11px; margin-bottom:4px;">매월 발송일 (쉼표로 복수 입력, 예: 14, 28)</div>',
+            '      <input type="text" id="bs-bm-monthly" value="14,28" placeholder="예: 14,28" style="width:100%; padding:8px; background:#0f172a; border:1px solid #4b5563; border-radius:6px; color:#fff;">',
+            '    </div>',
+            '    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">',
+            '      <div>',
+            '        <div style="color:#94a3b8; font-size:11px; margin-bottom:4px;">승급 배지 기준 (%)</div>',
+            '        <input type="number" id="bs-bm-promo-pct" min="1" max="100" value="' + localPct.promoPct + '" style="width:100%; padding:8px; background:#0f172a; border:1px solid #4b5563; border-radius:6px; color:#fbbf24; font-weight:700;">',
+            '      </div>',
+            '      <div>',
+            '        <div style="color:#94a3b8; font-size:11px; margin-bottom:4px;">품위유지 배지 기준 (%)</div>',
+            '        <input type="number" id="bs-bm-maint-pct" min="1" max="100" value="' + localPct.maintPct + '" style="width:100%; padding:8px; background:#0f172a; border:1px solid #4b5563; border-radius:6px; color:#34d399; font-weight:700;">',
+            '      </div>',
+            '    </div>',
+            '    <div>',
+            '      <div style="color:#94a3b8; font-size:11px; margin-bottom:4px;">수신 이메일 (여러 명은 쉼표 , 로 구분)</div>',
+            '      <input type="text" id="bs-bm-email" placeholder="example@gmail.com, manager@company.com" style="width:100%; padding:8px 10px; background:#0f172a; border:1px solid #4b5563; border-radius:6px; color:#fff;">',
+            '    </div>',
+            '    <div id="bs-bm-msg" style="font-size:11.5px; font-weight:700; display:none;"></div>',
+            '    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:4px;">',
+            '      <button type="button" id="bs-bm-test-btn" style="padding:8px 14px; background:#1e293b; border:1px solid #60a5fa; color:#93c5fd; border-radius:6px; font-size:12px; font-weight:800; cursor:pointer;">📨 지금 테스트 발송</button>',
+            '      <button type="button" id="bs-bm-save-btn" style="padding:8px 16px; background:#059669; border:1px solid #34d399; color:#fff; border-radius:6px; font-size:12px; font-weight:800; cursor:pointer;">💾 예약 설정 저장</button>',
+            '    </div>',
+            '  </div>',
+            '</div>'
+        ].join('');
+
+        overlay.addEventListener('click', function() { overlay.remove(); });
+        document.body.appendChild(overlay);
+
+        var typeEl = document.getElementById('bs-bm-type');
+        var dateWrap = document.getElementById('bs-bm-date-wrap');
+        var monthlyWrap = document.getElementById('bs-bm-monthly-wrap');
+        var msgEl = document.getElementById('bs-bm-msg');
+
+        function toggleTypeUI() {
+            var isMonthly = typeEl.value === 'monthly';
+            dateWrap.style.display = isMonthly ? 'none' : 'block';
+            monthlyWrap.style.display = isMonthly ? 'block' : 'none';
+        }
+        typeEl.addEventListener('change', toggleTypeUI);
+
+        function showMsg(text, isErr) {
+            msgEl.style.display = 'block';
+            msgEl.style.color = isErr ? '#f87171' : '#34d399';
+            msgEl.innerText = text;
+        }
+
+        function collectPayload() {
+            return {
+                enabled: document.getElementById('bs-bm-enabled').checked,
+                schedule_type: typeEl.value,
+                send_date: document.getElementById('bs-bm-date').value,
+                monthly_days: document.getElementById('bs-bm-monthly').value.trim(),
+                send_time: document.getElementById('bs-bm-time').value || '09:00',
+                recipient_email: document.getElementById('bs-bm-email').value.trim(),
+                promo_min_pct: Number(document.getElementById('bs-bm-promo-pct').value || 50),
+                maint_min_pct: Number(document.getElementById('bs-bm-maint-pct').value || 50)
+            };
+        }
+
+        // 기존 저장된 예약 설정 불러오기
+        try {
+            var res = await fetch(window.API_BASE + '/api/report/badge-schedule');
+            var data = await res.json();
+            if (res.ok && data.success) {
+                if (!data.smtpConfigured) {
+                    document.getElementById('bs-bm-smtp-warn').style.display = 'block';
+                }
+                var c = data.config || {};
+                document.getElementById('bs-bm-enabled').checked = Boolean(c.enabled);
+                if (c.schedule_type) typeEl.value = c.schedule_type;
+                if (c.send_date) document.getElementById('bs-bm-date').value = c.send_date;
+                if (c.monthly_days) document.getElementById('bs-bm-monthly').value = c.monthly_days;
+                if (c.send_time) document.getElementById('bs-bm-time').value = c.send_time;
+                if (c.recipient_email) document.getElementById('bs-bm-email').value = c.recipient_email;
+                if (c.promo_min_pct) document.getElementById('bs-bm-promo-pct').value = c.promo_min_pct;
+                if (c.maint_min_pct) document.getElementById('bs-bm-maint-pct').value = c.maint_min_pct;
+                toggleTypeUI();
+            }
+        } catch (e) {}
+
+        document.getElementById('bs-bm-close').onclick = function() { overlay.remove(); };
+
+        document.getElementById('bs-bm-save-btn').onclick = async function() {
+            var payload = collectPayload();
+            if (payload.enabled && !payload.recipient_email) {
+                showMsg('수신 이메일 주소를 입력해 주세요.', true);
+                return;
+            }
+            try {
+                var r = await fetch(window.API_BASE + '/api/report/badge-schedule', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                var d = await r.json();
+                if (!r.ok || !d.success) throw new Error(d.message || '저장 실패');
+                showMsg('✓ 예약 설정이 DB에 저장되었습니다.', false);
+            } catch (err) {
+                showMsg('저장 오류: ' + err.message, true);
+            }
+        };
+
+        document.getElementById('bs-bm-test-btn').onclick = async function() {
+            var payload = collectPayload();
+            if (!payload.recipient_email) {
+                showMsg('테스트 발송할 수신 이메일을 입력해 주세요.', true);
+                return;
+            }
+            showMsg('📨 리포트 메일을 발송하는 중입니다...', false);
+            try {
+                var r = await fetch(window.API_BASE + '/api/report/badge-send-now', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                var d = await r.json();
+                if (!r.ok || !d.success) throw new Error(d.message || '발송 실패');
+                showMsg('✓ 발송 완료! (기수: ' + d.periodLabel + ' / 승급 ' + d.promoCount + '명, 유지 ' + d.maintCount + '명)', false);
+            } catch (err) {
+                showMsg('발송 실패: ' + err.message, true);
+            }
+        };
+    };
+
+    // 우측 세로 슬라이드 독에 [배지 리포트 메일 예약] 아이콘 장착
+    function mountBadgeMailDockBtn() {
+        var tray = document.getElementById('bsBodyVerticalSlideTray');
+        if (!tray || document.getElementById('bsVDockBadgeMailBtn')) return;
+
+        var btn = document.createElement('button');
+        btn.id = 'bsVDockBadgeMailBtn';
+        btn.type = 'button';
+        btn.className = 'bs-vdock-icon-btn';
+        btn.title = '배지 파트너 리포트 자동 메일 발송 설정';
+        btn.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>';
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            window.openBadgeReportMailModal();
+        });
+        tray.appendChild(btn);
+    }
+
+    setInterval(mountBadgeMailDockBtn, 600);
+    setTimeout(mountBadgeMailDockBtn, 200);
+    console.log('[Cellvia Sim] Badge Report Scheduled Mail Patch Loaded: Version-1.0');
+})();
