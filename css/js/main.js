@@ -14835,3 +14835,799 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
     setTimeout(mountBadgeMailDockBtn, 200);
     console.log('[Cellvia Sim] Badge Report Scheduled Mail Patch Loaded: Version-1.0');
 })();
+// ============================================================================
+// [58] 🤖 AI 어드바이저 복원 (닫기 버튼 버그 수정 + 질문 입력창/Q&A 기능 추가) [Version-2.0]
+// ============================================================================
+(function initAiAdvisorRestorePatchV2_0() {
+    var AI_BTN_KEYWORDS = ['ai', '어드바이저', 'advisor', '어시스턴트', '진단', '코치'];
+
+    function isAiAdvisorButton(el) {
+        if (!el || el.nodeType !== 1) return false;
+        // AI 어드바이저 모달 내부 클릭(닫기 버튼, 전송 버튼 등)은 재오픈 대상에서 완전 제외
+        if (el.closest && el.closest('#bs-ai-advisor-fallback-modal')) return false;
+
+        var btn = el.closest ? el.closest('button, a, [role="button"], .bs-vdock-icon-btn') : null;
+        if (!btn) return false;
+
+        var sig = [
+            btn.id || '',
+            btn.className || '',
+            btn.getAttribute('title') || '',
+            btn.getAttribute('aria-label') || '',
+            btn.getAttribute('data-tooltip') || '',
+            btn.innerText || ''
+        ].join(' ').toLowerCase();
+
+        if (/close|닫기|mail|메일|user|이용자|logout|로그아웃|git|setting|설정|help|보상/.test(sig)) return false;
+        return AI_BTN_KEYWORDS.some(function(k) { return sig.indexOf(k) !== -1; });
+    }
+
+    function bringToFront(el) {
+        if (!el) return;
+        if (typeof window.bringModalToFrontV52 === 'function') {
+            window.bringModalToFrontV52(el);
+        } else {
+            el.style.setProperty('z-index', '2147483640', 'important');
+        }
+    }
+
+    function findExistingAiModal() {
+        var candidates = document.querySelectorAll('[id*="advisor" i], [id*="aiModal" i], [id*="ai-modal" i], [class*="advisor" i]');
+        for (var i = 0; i < candidates.length; i++) {
+            var c = candidates[i];
+            if (c.id === 'bs-ai-advisor-fallback-modal') continue;
+            if (c.tagName === 'DIV' || c.tagName === 'SECTION') return c;
+        }
+        return null;
+    }
+
+    function getSelectedContext() {
+        var selId = window.currentSelectedId || (window.treeData && window.treeData.id) || null;
+        var member = (typeof window.findMemberNode === 'function' && selId) ? window.findMemberNode(selId) : (window.treeData || null);
+        var perf = Array.isArray(window.perfData) && window.perfData.length > 0 ? window.perfData[0] : null;
+        return { member: member, perf: perf };
+    }
+
+    function generateAiReply(question) {
+        var ctx = getSelectedContext();
+        var member = ctx.member;
+        var perf = ctx.perf;
+        var q = String(question || '').trim();
+        var fmt = function(n) { return Number(n || 0).toLocaleString('ko-KR'); };
+
+        if (!member) {
+            return '계보도에서 분석할 파트너 카드를 먼저 클릭한 뒤 질문해 주세요.';
+        }
+
+        var name = member.name || '-';
+        var id = member.id || '-';
+        var rank = String(member.rank || member.rank_name || 'GUEST').toUpperCase();
+        var leftCv = perf ? Number(perf.leftAccCV || perf.leftCV || 0) : 0;
+        var rightCv = perf ? Number(perf.rightAccCV || perf.rightCV || 0) : 0;
+        var leftPv = perf ? Number(perf.leftAccPV || perf.leftPV || 0) : 0;
+        var rightPv = perf ? Number(perf.rightAccPV || perf.rightPV || 0) : 0;
+        var matchedCv = perf ? Number(perf.matchedCV || 0) : 0;
+        var selfCv = perf ? Number(perf.selfTermCV || 0) : 0;
+        var periodLabel = perf ? (perf.periodLabel || '최근 기수') : '실적 없음';
+        var weakLeg = leftCv <= rightCv ? '좌(A) 라인' : '우(B) 라인';
+        var diffCv = Math.abs(leftCv - rightCv);
+
+        if (/승급|직급|타이틀/.test(q)) {
+            var minorPv = Math.min(leftPv, rightPv);
+            return '<b>' + name + ' (' + id + ')</b> 파트너의 현재 직급은 <b>' + rank + '</b>입니다.<br>' +
+                '• 좌(A) 누적 PV: ' + fmt(leftPv) + ' PV / 우(B) 누적 PV: ' + fmt(rightPv) + ' PV<br>' +
+                '• 현재 소실적 누적 PV는 <b>' + fmt(minorPv) + ' PV</b>입니다. 다음 직급 승급을 위해 <b>' + weakLeg + '</b> 볼륨 확대를 우선 권장합니다.';
+        }
+
+        if (/유지|품위/.test(q)) {
+            var recCv = matchedCv + selfCv;
+            return '<b>' + periodLabel + '</b> 기준 품위유지 인정 CV는 <b>' + fmt(recCv) + ' CV</b>입니다. (공제 CV ' + fmt(matchedCv) + ' + 본인 당기 CV ' + fmt(selfCv) + ')<br>' +
+                '• DIRECTOR 유지 기준: 2,100,000 CV / EMERALD 유지 기준: 3,500,000 CV / DIAMOND 유지 기준: 10,000,000 CV';
+        }
+
+        if (/수당|보너스|매칭|지원|추천/.test(q)) {
+            if (!perf) return '하단 실적 집계 데이터가 아직 로드되지 않았습니다. 파트너 카드를 클릭해 실적을 불러온 뒤 다시 질문해 주세요.';
+            var total = Number(perf.directBonus || 0) + Number(perf.teamBonus || 0) + Number(perf.matchingBonus || 0) + Number(perf.levelBonus || 0);
+            return '<b>' + name + '</b> 파트너의 <b>' + periodLabel + '</b> 수당 현황입니다.<br>' +
+                '• 추천수당: ' + fmt(perf.directBonus) + '원<br>' +
+                '• 지원수당: ' + fmt(perf.teamBonus) + '원<br>' +
+                '• 추천매칭수당: ' + fmt(perf.matchingBonus) + '원<br>' +
+                '• 품위유지수당: ' + fmt(perf.levelBonus) + '원<br>' +
+                '• <b>합계: ' + fmt(total) + '원</b>';
+        }
+
+        if (/라인|밸런스|소실적|배치|전략/.test(q)) {
+            return '<b>' + periodLabel + '</b> 기준 <b>' + weakLeg + '</b>이 소실적이며, 대실적과의 차이는 <b>' + fmt(diffCv) + ' CV</b>입니다.<br>' +
+                '신규 매출·구독을 <b>' + weakLeg + '</b>에 집중 배치하면 공제 CV와 지원수당을 가장 효율적으로 높일 수 있습니다.';
+        }
+
+        return '<b>' + name + ' (' + id + ', ' + rank + ')</b> 파트너 요약입니다.<br>' +
+            '• 소실적 라인: <b>' + weakLeg + '</b> (좌/우 CV 차이: ' + fmt(diffCv) + ' CV)<br>' +
+            '• <i>"승급 조건", "품위유지 현황", "수당 내역", "라인 배치 전략"</i> 등으로 질문해 주시면 상세히 안내해 드립니다.';
+    }
+
+    function openFallbackAiAdvisorModal() {
+        var existing = document.getElementById('bs-ai-advisor-fallback-modal');
+        if (existing) {
+            bringToFront(existing);
+            return;
+        }
+
+        var ctx = getSelectedContext();
+        var member = ctx.member;
+        var perf = ctx.perf;
+
+        var mName = member ? (member.name || '-') : '선택된 파트너 없음';
+        var mId = member ? (member.id || '-') : '-';
+        var mRank = member ? String(member.rank || member.rank_name || 'GUEST').toUpperCase() : '-';
+        var leftCv = perf ? Number(perf.leftAccCV || perf.leftCV || 0) : 0;
+        var rightCv = perf ? Number(perf.rightAccCV || perf.rightCV || 0) : 0;
+        var periodLabel = perf ? (perf.periodLabel || '최근 기수') : '실적 데이터 없음';
+        var weakLeg = leftCv <= rightCv ? '좌(A) 라인' : '우(B) 라인';
+        var diffCv = Math.abs(leftCv - rightCv);
+
+        var modal = document.createElement('div');
+        modal.id = 'bs-ai-advisor-fallback-modal';
+        modal.style.cssText = 'position:fixed; top:80px; right:64px; width:440px; max-width:92vw; max-height:80vh; background:#0f172a; border:1.5px solid #8b5cf6; border-radius:12px; box-shadow:0 24px 55px rgba(0,0,0,0.88); color:#f8fafc; display:flex; flex-direction:column; overflow:hidden; font-family:inherit;';
+
+        modal.innerHTML = [
+            '<div id="bs-ai-adv-header" style="height:44px; flex-shrink:0; background:linear-gradient(90deg,#1e1b4b,#312e81); border-bottom:1px solid #4c1d95; display:flex; align-items:center; justify-content:space-between; padding:0 14px; cursor:move;">',
+            '  <strong style="font-size:13.5px; color:#c4b5fd;">🤖 AI 비즈니스 어드바이저</strong>',
+            '  <button type="button" id="bs-adv-close-btn" style="background:#334155; border:1px solid #475569; color:#e2e8f0; border-radius:5px; padding:3px 9px; font-size:11.5px; font-weight:700; cursor:pointer;">닫기 ✕</button>',
+            '</div>',
+            '<div style="padding:12px 14px; border-bottom:1px solid #1e293b; background:#111827; flex-shrink:0;">',
+            '  <div style="display:flex; justify-content:space-between; align-items:center;">',
+            '    <div style="font-size:12.5px; font-weight:800; color:#fff;">' + mName + ' <span style="color:#60a5fa; font-weight:600;">(' + mId + ')</span></div>',
+            '    <span style="padding:2px 8px; border-radius:999px; background:rgba(139,92,246,0.22); border:1px solid #8b5cf6; color:#ddd6fe; font-size:10.5px; font-weight:800;">' + mRank + '</span>',
+            '  </div>',
+            '  <div style="margin-top:6px; font-size:11.5px; color:#94a3b8;">' + periodLabel + ' · 소실적: <b style="color:#fbbf24;">' + weakLeg + '</b> (차이 ' + diffCv.toLocaleString('ko-KR') + ' CV)</div>',
+            '</div>',
+            '<div id="bs-adv-chat-log" style="flex:1; min-height:180px; max-height:340px; overflow-y:auto; padding:12px 14px; display:flex; flex-direction:column; gap:10px; font-size:12.5px; line-height:1.55;">',
+            '  <div style="background:#1e293b; border:1px solid #334155; border-radius:8px; padding:10px 12px; color:#e2e8f0;">',
+            '    안녕하세요! 선택된 파트너의 <b>승급 조건, 품위유지, 수당 내역, 라인 배치 전략</b>에 대해 무엇이든 질문해 주세요.',
+            '  </div>',
+            '</div>',
+            '<div style="padding:10px 12px; border-top:1px solid #1e293b; background:#0b1120; display:flex; gap:8px; flex-shrink:0;">',
+            '  <input type="text" id="bs-adv-question-input" placeholder="질문을 입력하세요 (예: 승급 조건, 품위유지, 수당 내역)" autocomplete="off" style="flex:1; padding:8px 10px; background:#111827; border:1px solid #475569; border-radius:6px; color:#fff; font-size:12px; outline:none;">',
+            '  <button type="button" id="bs-adv-send-btn" style="padding:8px 14px; background:#7c3aed; border:1px solid #a78bfa; color:#fff; border-radius:6px; font-size:12px; font-weight:800; cursor:pointer; white-space:nowrap;">질문</button>',
+            '</div>'
+        ].join('');
+
+        document.body.appendChild(modal);
+        bringToFront(modal);
+
+        var closeBtn = document.getElementById('bs-adv-close-btn');
+        var inputEl = document.getElementById('bs-adv-question-input');
+        var sendBtn = document.getElementById('bs-adv-send-btn');
+        var chatLog = document.getElementById('bs-adv-chat-log');
+
+        closeBtn.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            modal.remove();
+        });
+
+        function submitQuestion() {
+            var q = inputEl.value.trim();
+            if (!q) return;
+            inputEl.value = '';
+
+            var userBubble = document.createElement('div');
+            userBubble.style.cssText = 'align-self:flex-end; max-width:85%; background:#4c1d95; border:1px solid #7c3aed; color:#fff; border-radius:8px; padding:8px 11px;';
+            userBubble.innerText = q;
+            chatLog.appendChild(userBubble);
+
+            var aiBubble = document.createElement('div');
+            aiBubble.style.cssText = 'align-self:flex-start; max-width:92%; background:#1e293b; border:1px solid #334155; color:#e2e8f0; border-radius:8px; padding:9px 11px;';
+            aiBubble.innerHTML = generateAiReply(q);
+            chatLog.appendChild(aiBubble);
+
+            chatLog.scrollTop = chatLog.scrollHeight;
+        }
+
+        sendBtn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            submitQuestion();
+        });
+
+        inputEl.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                submitQuestion();
+            }
+        });
+
+        modal.addEventListener('mousedown', function() { bringToFront(modal); });
+        setTimeout(function() { inputEl.focus(); }, 50);
+    }
+
+    function triggerAiAdvisor() {
+        var existingFns = [
+            'openAiAdvisorModal',
+            'openAIAdvisorModal',
+            'openAiAdvisor',
+            'openAIAdvisor',
+            'toggleAiAdvisor',
+            'openAdvisorModal'
+        ];
+
+        for (var i = 0; i < existingFns.length; i++) {
+            var fn = window[existingFns[i]];
+            if (typeof fn === 'function' && !fn._isFallbackV58) {
+                try {
+                    fn();
+                    var m = findExistingAiModal();
+                    if (m) {
+                        m.style.setProperty('display', 'flex', 'important');
+                        bringToFront(m);
+                        return;
+                    }
+                } catch (err) {
+                    console.warn('[AI Advisor Restore] 기존 함수 실행 오류:', err);
+                }
+            }
+        }
+
+        var existingDomModal = findExistingAiModal();
+        if (existingDomModal) {
+            existingDomModal.style.setProperty('display', 'flex', 'important');
+            bringToFront(existingDomModal);
+            return;
+        }
+
+        openFallbackAiAdvisorModal();
+    }
+
+    document.addEventListener('click', function(e) {
+        if (!isAiAdvisorButton(e.target)) return;
+        setTimeout(function() {
+            var existingDomModal = findExistingAiModal();
+            if (existingDomModal && window.getComputedStyle(existingDomModal).display !== 'none') {
+                bringToFront(existingDomModal);
+            } else {
+                triggerAiAdvisor();
+            }
+        }, 60);
+    }, true);
+
+    console.log('[Cellvia Sim] AI Advisor Restore (Close Fix + Chat Input) Loaded: Version-2.0');
+})();
+// ============================================================================
+// [59] 📱 아이폰 17 Pro 모바일 반응형 UI (헤더 2줄 배치·인원수 표기 숨김 + 터치 팬/핀치줌) [Version-2.4]
+// ============================================================================
+(function initMobileResponsivePatchV2_4() {
+    // 1) iOS Safe Area 및 입력 시 자동 확대 방지용 Viewport 메타 태그 보정
+    var vp = document.querySelector('meta[name="viewport"]');
+    if (!vp) {
+        vp = document.createElement('meta');
+        vp.name = 'viewport';
+        document.head.appendChild(vp);
+    }
+    vp.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
+
+    var oldStyle = document.getElementById('bs-mobile-responsive-style-v59');
+    if (oldStyle) oldStyle.remove();
+
+    var style = document.createElement('style');
+    style.id = 'bs-mobile-responsive-style-v59';
+    style.textContent = [
+        ':root { --bs-mobile-topbar-h: 88px; }',
+        '@media screen and (max-width: 768px) {',
+        '  html, body {',
+        '    width: 100%; height: 100dvh; overflow: hidden;',
+        '    overscroll-behavior: none; -webkit-tap-highlight-color: transparent;',
+        '    touch-action: manipulation;',
+        '  }',
+        '  /* 모바일 전용 숨김 클래스 (선택 파트너 하단 인원수 표기 등) */',
+        '  .bs-mobile-hide-v59 { display: none !important; }',
+        '',
+        '  /* 모달/패널 입력창 iOS 자동 확대 방지 */',
+        '  #salesWidget input, #salesWidget select, #bonusDetailModal input, #bonusDetailModal select,',
+        '  #memberEditModal input, #addPartnerModal input, #bs-user-manage-modal input, #bs-badge-mail-modal input, #bs-ai-advisor-fallback-modal input {',
+        '    font-size: 16px !important;',
+        '  }',
+        '',
+        '  /* 🌟 상단 헤더: 모바일 2줄 자동 줄바꿈 배치 (버튼 내부 글자 깨짐 방지) */',
+        '  .bs-mobile-topbar-v59 {',
+        '    display: flex !important; flex-direction: row !important; align-items: center !important; justify-content: flex-start !important;',
+        '    flex-wrap: wrap !important; overflow: visible !important;',
+        '    row-gap: 6px !important; column-gap: 6px !important;',
+        '    padding: max(6px, env(safe-area-inset-top)) 10px 8px 10px !important;',
+        '    width: 100vw !important; max-width: 100vw !important; height: auto !important; min-height: 76px !important;',
+        '    box-sizing: border-box !important;',
+        '  }',
+        '  .bs-mobile-topbar-v59 > div, .bs-mobile-topbar-v59 > span, .bs-mobile-topbar-v59 > nav {',
+        '    display: inline-flex !important; flex-direction: row !important; flex-wrap: wrap !important;',
+        '    align-items: center !important; gap: 6px !important;',
+        '    width: auto !important; max-width: 100% !important; overflow: visible !important;',
+        '  }',
+        '  .bs-mobile-topbar-v59 button, .bs-mobile-topbar-v59 select, .bs-mobile-topbar-v59 input, .bs-mobile-topbar-v59 a {',
+        '    flex-shrink: 0 !important; white-space: nowrap !important; word-break: keep-all !important;',
+        '    height: 28px !important; font-size: 11.5px !important; padding: 0 7px !important; width: auto !important;',
+        '  }',
+        '  .bs-mobile-topbar-v59 h1, .bs-mobile-topbar-v59 .logo, .bs-mobile-topbar-v59 .brand {',
+        '    flex-shrink: 0 !important; white-space: nowrap !important; font-size: 13.5px !important; margin: 0 !important;',
+        '  }',
+        '',
+        '  /* 메인 워크스페이스: 2줄 헤더 높이만큼 자동으로 아래 배치 */',
+        '  #main-workspace {',
+        '    top: var(--bs-mobile-topbar-h) !important;',
+        '    height: calc(100dvh - var(--bs-mobile-topbar-h)) !important;',
+        '  }',
+        '',
+        '  /* 줌 컨트롤 버튼: 2줄 헤더 아래에 겹치지 않게 배치 */',
+        '  .zoom-controls {',
+        '    top: calc(var(--bs-mobile-topbar-h) + 8px) !important;',
+        '    right: 10px !important;',
+        '    transform: scale(0.92); transform-origin: top right;',
+        '  }',
+        '',
+        '  /* 좌측 매출/구독 패널: 모바일 전체 폭 드로어 */',
+        '  #salesWidget {',
+        '    width: 100vw !important; max-width: 100vw !important;',
+        '    top: var(--bs-mobile-topbar-h) !important;',
+        '    bottom: env(safe-area-inset-bottom) !important;',
+        '    height: calc(100dvh - var(--bs-mobile-topbar-h) - env(safe-area-inset-bottom)) !important;',
+        '  }',
+        '',
+        '  /* 하단 실적 집계 패널: 모바일 바텀 시트 + 부드러운 가로 스크롤 */',
+        '  #perfWidget {',
+        '    width: 100vw !important; left: 0 !important; right: 0 !important;',
+        '    max-height: 54dvh !important;',
+        '    padding-bottom: env(safe-area-inset-bottom) !important;',
+        '  }',
+        '  #perfWidget table { font-size: 11px !important; }',
+        '  #perfWidget th, #perfWidget td { padding: 5px 6px !important; white-space: nowrap !important; }',
+        '',
+        '  /* 모든 모달창: 모바일 화면 폭(96vw) 및 안전 높이(84dvh) 맞춤 */',
+        '  #bonusDetailModal > div, #memberEditModal > div, #addPartnerModal > div, #partnerModal > div, #bizNavModal > div,',
+        '  #bs-user-manage-modal > div, #bs-badge-mail-modal > div {',
+        '    width: 96vw !important; max-width: 96vw !important;',
+        '    max-height: 82dvh !important; overflow-y: auto !important;',
+        '    -webkit-overflow-scrolling: touch;',
+        '  }',
+        '  .bs-modal-wrap-v36, .bs-inpage-modal-wrap-v29 {',
+        '    width: 96vw !important; max-width: 96vw !important;',
+        '    height: 80dvh !important; max-height: 80dvh !important;',
+        '    left: 2vw !important; top: calc(var(--bs-mobile-topbar-h) + 4px) !important;',
+        '    transform: none !important;',
+        '  }',
+        '  #bs-ai-advisor-fallback-modal {',
+        '    width: 94vw !important; max-width: 94vw !important;',
+        '    right: 3vw !important; left: 3vw !important;',
+        '    top: calc(var(--bs-mobile-topbar-h) + 6px) !important;',
+        '    max-height: 74dvh !important;',
+        '  }',
+        '',
+        '  /* 우측 세로 슬라이드 독: 엄지 터치 최적화 크기 및 하단 안전 여백 */',
+        '  #bsBodyVerticalSlideTray {',
+        '    right: 6px !important;',
+        '    bottom: calc(44px + env(safe-area-inset-bottom)) !important;',
+        '    gap: 6px !important;',
+        '  }',
+        '  .bs-vdock-icon-btn {',
+        '    width: 38px !important; height: 38px !important;',
+        '    border-radius: 10px !important;',
+        '  }',
+        '}'
+    ].join('\n');
+    document.head.appendChild(style);
+
+    // 2) 상단 헤더 자동 감지 + 2줄 높이 실시간 동기화 + 선택 파트너 하단 인원수 표기 숨김
+    function applyMobileTopbarAdjustments() {
+        var candidates = document.querySelectorAll('body > header, body > div, body > nav, #topbar, #header, .top-header');
+        var topbar = null;
+
+        for (var i = 0; i < candidates.length; i++) {
+            var el = candidates[i];
+            if (!el || el.id === 'main-workspace' || el.id === 'canvas-container' || el.id === 'salesWidget' || el.id === 'perfWidget') continue;
+            var rect = el.getBoundingClientRect();
+            var txt = String(el.innerText || '');
+            if (rect.top <= 12 && rect.height >= 36 && rect.height <= 160 && rect.width >= 200 && (txt.indexOf('V3.0') !== -1 || txt.indexOf('이번기수') !== -1 || txt.indexOf('Total') !== -1)) {
+                if (!el.classList.contains('bs-mobile-topbar-v59')) {
+                    el.classList.add('bs-mobile-topbar-v59');
+                }
+                topbar = el;
+                break;
+            }
+        }
+
+        if (!topbar) return;
+
+        // 선택 파트너 하단 인원수 배지(A:xx / B:xx / Total) 찾아 모바일 숨김 클래스 부여
+        var nodes = topbar.querySelectorAll('div, span');
+        for (var j = 0; j < nodes.length; j++) {
+            var n = nodes[j];
+            var nTxt = String(n.innerText || '').trim();
+            if (/A:\s*\d+.*B:\s*\d+/i.test(nTxt) && nTxt.indexOf('이번기수') === -1 && nTxt.indexOf('V3.0') === -1) {
+                var target = n;
+                while (target.parentElement && target.parentElement !== topbar) {
+                    if (String(target.parentElement.innerText || '').trim() === nTxt) {
+                        target = target.parentElement;
+                    } else {
+                        break;
+                    }
+                }
+                target.classList.add('bs-mobile-hide-v59');
+            }
+        }
+
+        // 2줄로 늘어난 실제 헤더 높이를 CSS 변수에 반영
+        if (window.innerWidth <= 768) {
+            var h = Math.ceil(topbar.getBoundingClientRect().height);
+            if (h >= 48 && h <= 160) {
+                document.documentElement.style.setProperty('--bs-mobile-topbar-h', h + 'px');
+            }
+        }
+    }
+
+    // 3) 모바일 계보도 터치 제스처 (한 손가락 드래그 이동 + 두 손가락 핀치 줌)
+    function initTreeTouchGestures() {
+        var container = document.getElementById('canvas-container') || document.getElementById('tree-container') || document.body;
+        if (!container || container._bsTouchGestureBoundV59) return;
+        container._bsTouchGestureBoundV59 = true;
+
+        var isPanning = false;
+        var isPinching = false;
+        var startX = 0, startY = 0;
+        var initPanX = 0, initPanY = 0;
+        var initPinchDist = 0, initScale = 0.85;
+
+        function getTouchDist(t1, t2) {
+            var dx = t1.clientX - t2.clientX;
+            var dy = t1.clientY - t2.clientY;
+            return Math.sqrt(dx * dx + dy * dy);
+        }
+
+        function applyTreeTransform() {
+            var wrapper = document.getElementById('tree-wrapper') || document.querySelector('.tree-wrapper');
+            if (!wrapper) return;
+            wrapper.style.setProperty('transform-origin', '0 0', 'important');
+            wrapper.style.setProperty(
+                'transform',
+                'translate(' + window.panX + 'px, ' + window.panY + 'px) scale(' + window.scale + ')',
+                'important'
+            );
+        }
+
+        function isInsideInteractiveOverlay(target) {
+            if (!target || !target.closest) return false;
+            return Boolean(target.closest(
+                '.bs-mobile-topbar-v59, #topbar, header, #salesWidget, #perfWidget, #filterWidget, #bonusDetailModal, #memberEditModal, ' +
+                '#addPartnerModal, #partnerModal, #bizNavModal, .bs-modal-wrap-v36, .bs-inpage-modal-wrap-v29, ' +
+                '#bs-user-manage-modal, #bs-badge-mail-modal, #bs-ai-advisor-fallback-modal, #bsBodyVerticalSlideTray'
+            ));
+        }
+
+        container.addEventListener('touchstart', function(e) {
+            if (isInsideInteractiveOverlay(e.target)) return;
+
+            if (e.touches.length === 1) {
+                isPanning = true;
+                isPinching = false;
+                startX = e.touches[0].clientX;
+                startY = e.touches[0].clientY;
+                initPanX = typeof window.panX === 'number' ? window.panX : 0;
+                initPanY = typeof window.panY === 'number' ? window.panY : 0;
+            } else if (e.touches.length === 2) {
+                isPanning = false;
+                isPinching = true;
+                initPinchDist = getTouchDist(e.touches[0], e.touches[1]);
+                initScale = typeof window.scale === 'number' ? window.scale : 0.85;
+            }
+        }, { passive: true });
+
+        container.addEventListener('touchmove', function(e) {
+            if (isInsideInteractiveOverlay(e.target)) return;
+
+            if (isPanning && e.touches.length === 1) {
+                var dx = e.touches[0].clientX - startX;
+                var dy = e.touches[0].clientY - startY;
+                if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+                    e.preventDefault();
+                    window.panX = initPanX + dx;
+                    window.panY = initPanY + dy;
+                    applyTreeTransform();
+                }
+            } else if (isPinching && e.touches.length === 2 && initPinchDist > 0) {
+                e.preventDefault();
+                var curDist = getTouchDist(e.touches[0], e.touches[1]);
+                var nextScale = initScale * (curDist / initPinchDist);
+                window.scale = Math.max(0.2, Math.min(2.0, nextScale));
+                applyTreeTransform();
+            }
+        }, { passive: false });
+
+        container.addEventListener('touchend', function(e) {
+            if (e.touches.length < 2) isPinching = false;
+            if (e.touches.length === 0) isPanning = false;
+        }, { passive: true });
+    }
+
+    applyMobileTopbarAdjustments();
+    setTimeout(applyMobileTopbarAdjustments, 300);
+    setTimeout(applyMobileTopbarAdjustments, 1000);
+    setInterval(applyMobileTopbarAdjustments, 1500);
+    window.addEventListener('resize', applyMobileTopbarAdjustments);
+
+    initTreeTouchGestures();
+    console.log('[Cellvia Sim] Mobile Responsive (2-Row Header + Auto Height Sync) Loaded: Version-2.4');
+})();
+// ============================================================================
+// [60] 매출·구독내역 패널(#salesWidget) 상단 닫기 버튼 + 모바일 하단 실적창 밀림 방지 패치 [Version-2.0]
+// ============================================================================
+(function initSalesWidgetCloseButtonV2_0() {
+    // 1) 모바일에서 하단 실적 집계창(#perfWidget)이 좌측 패널 폭만큼 밀리는 현상 원천 차단 CSS
+    if (!document.getElementById('bs-perf-mobile-lock-v60')) {
+        var st = document.createElement('style');
+        st.id = 'bs-perf-mobile-lock-v60';
+        st.textContent = [
+            '@media screen and (max-width: 768px) {',
+            '  #perfWidget {',
+            '    left: 0px !important;',
+            '    right: 0px !important;',
+            '    margin-left: 0px !important;',
+            '    transform: none !important;',
+            '    width: 100vw !important;',
+            '    max-width: 100vw !important;',
+            '  }',
+            '}'
+        ].join('\n');
+        document.head.appendChild(st);
+    }
+
+    function resetPerfWidgetPositionOnMobile() {
+        if (window.innerWidth > 768) return;
+        var perf = document.getElementById('perfWidget');
+        if (!perf) return;
+        perf.style.setProperty('left', '0px', 'important');
+        perf.style.setProperty('right', '0px', 'important');
+        perf.style.setProperty('margin-left', '0px', 'important');
+        perf.style.setProperty('transform', 'none', 'important');
+        perf.style.setProperty('width', '100vw', 'important');
+    }
+
+    function closeSalesWidget() {
+        var panel = document.getElementById('salesWidget');
+        if (!panel) return;
+
+        // 기존 토글 함수가 있으면 우선 호출하여 상태/화살표 동기화
+        if (typeof window.toggleSalesWidget === 'function') {
+            var isCollapsed = panel.classList.contains('collapsed') || window.getComputedStyle(panel).display === 'none';
+            if (!isCollapsed) {
+                window.toggleSalesWidget();
+            }
+        } else {
+            panel.classList.add('collapsed');
+            panel.classList.remove('open', 'active', 'show');
+            panel.style.display = 'none';
+        }
+
+        // 닫힘 직후 하단 실적 집계창 위치 즉시 보정
+        resetPerfWidgetPositionOnMobile();
+        setTimeout(resetPerfWidgetPositionOnMobile, 80);
+        setTimeout(resetPerfWidgetPositionOnMobile, 250);
+    }
+
+    function mountCloseButton() {
+        var panel = document.getElementById('salesWidget');
+        if (!panel || document.getElementById('bs-sales-widget-close-btn')) return;
+
+        var btn = document.createElement('button');
+        btn.id = 'bs-sales-widget-close-btn';
+        btn.type = 'button';
+        btn.innerText = '닫기 ✕';
+        btn.title = '매출·구독내역 닫기';
+        btn.style.cssText = [
+            'background:#334155',
+            'border:1px solid #475569',
+            'color:#f1f5f9',
+            'border-radius:5px',
+            'padding:4px 10px',
+            'font-size:11.5px',
+            'font-weight:700',
+            'cursor:pointer',
+            'white-space:nowrap',
+            'flex-shrink:0',
+            'z-index:10'
+        ].join(';');
+
+        btn.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            closeSalesWidget();
+        });
+
+        var header = panel.querySelector('.widget-header, .panel-header, .sales-header, header') || panel.firstElementChild;
+        if (header && header.tagName === 'DIV' && header.offsetHeight <= 70) {
+            var cs = window.getComputedStyle(header);
+            if (cs.display !== 'flex') {
+                header.style.display = 'flex';
+                header.style.alignItems = 'center';
+                header.style.justifyContent = 'space-between';
+            }
+            btn.style.marginLeft = 'auto';
+            header.appendChild(btn);
+        } else {
+            if (window.getComputedStyle(panel).position === 'static') {
+                panel.style.position = 'relative';
+            }
+            btn.style.position = 'absolute';
+            btn.style.top = '10px';
+            btn.style.right = '10px';
+            panel.appendChild(btn);
+        }
+    }
+
+    // 기존 toggleSalesWidget 실행 시에도 모바일 하단 실적창 위치 자동 보정
+    if (typeof window.toggleSalesWidget === 'function' && !window.toggleSalesWidget._perfLockedV60) {
+        var origToggle = window.toggleSalesWidget;
+        var wrappedToggle = function() {
+            var res = origToggle.apply(this, arguments);
+            resetPerfWidgetPositionOnMobile();
+            setTimeout(resetPerfWidgetPositionOnMobile, 80);
+            return res;
+        };
+        wrappedToggle._perfLockedV60 = true;
+        window.toggleSalesWidget = wrappedToggle;
+    }
+
+    mountCloseButton();
+    setTimeout(mountCloseButton, 400);
+    setInterval(mountCloseButton, 1200);
+    console.log('[Cellvia Sim] Sales Widget Close Button & Mobile Perf Lock Patch Loaded: Version-2.0');
+})();
+// ============================================================================
+// [61] 📱 모바일 새로고침 시 [최상위 + 1대 2명] 맞춤 축소 & 자동 리셋 방지 패치 [Version-2.0]
+// ============================================================================
+(function initMobileTreeRootAndGen1FitV2_0() {
+    if (window.innerWidth > 768) return;
+
+    var userInteracted = false;
+
+    function getCurrentDomScale(el) {
+        try {
+            var tf = window.getComputedStyle(el).transform;
+            if (tf && tf !== 'none') {
+                var m = tf.match(/matrix\(([^,]+),/);
+                if (m && m[1]) {
+                    var s = parseFloat(m[1]);
+                    if (!isNaN(s) && s > 0.05) return s;
+                }
+            }
+        } catch (e) {}
+        return (typeof window.scale === 'number' && window.scale > 0.05) ? window.scale : 1;
+    }
+
+    function getCardElFromLi(li) {
+        if (!li) return null;
+        for (var i = 0; i < li.children.length; i++) {
+            var ch = li.children[i];
+            if (ch.tagName !== 'UL' && ch.tagName !== 'STYLE' && ch.tagName !== 'SCRIPT') {
+                return ch;
+            }
+        }
+        return li.querySelector('[data-member-id], .node-card, .member-card, .card');
+    }
+
+    function fitRootAndGen1ToMobile() {
+        if (window.innerWidth > 768 || userInteracted) return false;
+
+        var container = document.getElementById('canvas-container');
+        var wrapper = document.getElementById('tree-wrapper');
+        var treeRoot = document.getElementById('tree-root');
+        if (!container || !wrapper || !treeRoot) return false;
+
+        var rootLi = treeRoot.querySelector('ul > li');
+        if (!rootLi) return false;
+
+        var targetCards = [];
+        var rootCard = getCardElFromLi(rootLi);
+        if (rootCard) targetCards.push(rootCard);
+
+        // 1대 직계 하위 파트너(좌/우 최대 2명) 카드 수집
+        var childUl = null;
+        for (var i = 0; i < rootLi.children.length; i++) {
+            if (rootLi.children[i].tagName === 'UL') {
+                childUl = rootLi.children[i];
+                break;
+            }
+        }
+        if (childUl) {
+            for (var j = 0; j < childUl.children.length; j++) {
+                if (childUl.children[j].tagName === 'LI') {
+                    var cCard = getCardElFromLi(childUl.children[j]);
+                    if (cCard) targetCards.push(cCard);
+                }
+            }
+        }
+
+        if (targetCards.length === 0) return false;
+
+        var curScale = getCurrentDomScale(wrapper);
+        var wRect = wrapper.getBoundingClientRect();
+        var minX = Infinity, maxX = -Infinity, minY = Infinity;
+
+        targetCards.forEach(function(card) {
+            var r = card.getBoundingClientRect();
+            if (r.width <= 0) return;
+            var x1 = (r.left - wRect.left) / curScale;
+            var x2 = (r.right - wRect.left) / curScale;
+            var y1 = (r.top - wRect.top) / curScale;
+            if (x1 < minX) minX = x1;
+            if (x2 > maxX) maxX = x2;
+            if (y1 < minY) minY = y1;
+        });
+
+        if (!isFinite(minX) || !isFinite(maxX) || maxX <= minX) return false;
+
+        var cWidth = container.clientWidth || window.innerWidth;
+        var groupWidth = maxX - minX;
+        var groupCenterX = (minX + maxX) / 2;
+
+        // 최상위 + 1대 2명이 화면 폭의 90%에 여유 있게 들어오도록 배율 산출
+        var fitScale = Math.max(0.32, Math.min(0.85, (cWidth * 0.90) / groupWidth));
+        fitScale = Math.round(fitScale * 100) / 100;
+
+        var fitPanX = Math.round((cWidth / 2) - (groupCenterX * fitScale));
+        var fitPanY = Math.round(24 - (minY * fitScale));
+
+        window.scale = fitScale;
+        window.panX = fitPanX;
+        window.panY = fitPanY;
+
+        wrapper.style.setProperty('transform-origin', '0px 0px', 'important');
+        wrapper.style.setProperty(
+            'transform',
+            'translate(' + fitPanX + 'px, ' + fitPanY + 'px) scale(' + fitScale + ')',
+            'important'
+        );
+        return true;
+    }
+
+    // 사용자가 화면을 터치하거나 줌 버튼을 누르면 자동 보정 즉시 중단
+    ['touchstart', 'mousedown'].forEach(function(evtName) {
+        document.addEventListener(evtName, function(e) {
+            if (e.target && e.target.closest && e.target.closest('#canvas-container, .zoom-controls')) {
+                userInteracted = true;
+            }
+        }, { passive: true, capture: true });
+    });
+
+    // 초기 로딩 중 기존 중앙정렬 코드가 덮어쓰는 타이밍(0.15s ~ 2.2s)을 모두 방어
+    function scheduleInitialFits() {
+        var delays = [150, 450, 900, 1500, 2200];
+        delays.forEach(function(ms) {
+            setTimeout(function() {
+                if (!userInteracted) fitRootAndGen1ToMobile();
+            }, ms);
+        });
+    }
+
+    function watchTreeRender() {
+        var treeRoot = document.getElementById('tree-root');
+        if (!treeRoot) {
+            setTimeout(watchTreeRender, 150);
+            return;
+        }
+
+        scheduleInitialFits();
+
+        var observer = new MutationObserver(function() {
+            if (userInteracted) {
+                observer.disconnect();
+                return;
+            }
+            setTimeout(function() {
+                if (!userInteracted) fitRootAndGen1ToMobile();
+            }, 80);
+        });
+        observer.observe(treeRoot, { childList: true, subtree: true });
+
+        // 3초 후에는 옵저버 자동 해제
+        setTimeout(function() { observer.disconnect(); }, 3000);
+    }
+
+    watchTreeRender();
+    console.log('[Cellvia Sim] Mobile Tree Root+Gen1 Auto-Fit Loaded: Version-2.0');
+})();
