@@ -15631,3 +15631,45 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
     watchTreeRender();
     console.log('[Cellvia Sim] Mobile Tree Root+Gen1 Auto-Fit Loaded: Version-2.0');
 })();
+// ============================================================================
+// [62] 🚀 실제 배포 환경(Render 등)에서 GitHub 원클릭 업로드 아이콘 자동 숨김 패치 [Version-1.0]
+// - localhost / 127.0.0.1 로컬 개발 환경에서만 표시되고, 배포 도메인에서는 자동 제거
+// ============================================================================
+(function initHideGithubBtnOnProdV1_0() {
+    var host = String(window.location.hostname || '').toLowerCase();
+    var isLocal = (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        window.location.protocol === 'file:'
+    );
+
+    // 로컬 개발 환경에서는 아이콘 유지
+    if (isLocal) return;
+
+    function removeGithubUploadButtons() {
+        var btns = document.querySelectorAll('#bsBodyVerticalSlideTray button, button, a');
+        for (var i = 0; i < btns.length; i++) {
+            var btn = btns[i];
+            var sig = [
+                btn.id || '',
+                btn.className || '',
+                btn.getAttribute('title') || '',
+                btn.getAttribute('aria-label') || '',
+                btn.getAttribute('onclick') || '',
+                btn.innerText || ''
+            ].join(' ').toLowerCase();
+
+            if (sig.indexOf('github') !== -1 || sig.indexOf('git-push') !== -1 || sig.indexOf('gitpush') !== -1 || sig.indexOf('원클릭 업로드') !== -1) {
+                btn.style.setProperty('display', 'none', 'important');
+                btn.remove();
+            }
+        }
+    }
+
+    removeGithubUploadButtons();
+    setTimeout(removeGithubUploadButtons, 300);
+    setTimeout(removeGithubUploadButtons, 1000);
+    setInterval(removeGithubUploadButtons, 1500);
+    console.log('[Cellvia Sim] Hide GitHub Upload Icon on Production Loaded: Version-1.0');
+})();
