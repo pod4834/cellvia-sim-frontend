@@ -15673,3 +15673,2399 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
     setInterval(removeGithubUploadButtons, 1500);
     console.log('[Cellvia Sim] Hide GitHub Upload Icon on Production Loaded: Version-1.0');
 })();
+// ============================================================================
+// [63] 📅 매출 기간 검색 모달창 기간조회 UI 통일 (iframe 내부 완벽 지원 + 이번 기수/이번 달/올해) [Version-2.0]
+// ============================================================================
+(function initSalesPeriodSearchBarV2_0() {
+    function pad2(n) {
+        return String(n).padStart(2, '0');
+    }
+
+    function fmtDate(y, m, d) {
+        return y + '-' + pad2(m) + '-' + pad2(d);
+    }
+
+    function getLastDay(y, m) {
+        return new Date(y, m, 0).getDate();
+    }
+
+    function getRangeForMode(mode, refDate) {
+        var d = refDate ? new Date(refDate) : new Date();
+        var y = d.getFullYear();
+        var m = d.getMonth() + 1;
+        var day = d.getDate();
+
+        if (mode === 'month') {
+            return { start: fmtDate(y, m, 1), end: fmtDate(y, m, getLastDay(y, m)) };
+        }
+        if (mode === 'year') {
+            return { start: fmtDate(y, 1, 1), end: fmtDate(y, 12, 31) };
+        }
+        // 기본: 이번 기수 (1~15일 / 16일~말일)
+        if (day <= 15) {
+            return { start: fmtDate(y, m, 1), end: fmtDate(y, m, 15) };
+        }
+        return { start: fmtDate(y, m, 16), end: fmtDate(y, m, getLastDay(y, m)) };
+    }
+
+    function shiftRange(mode, curStartStr, dir) {
+        var parts = String(curStartStr || '').split('-');
+        var y = parseInt(parts[0], 10) || new Date().getFullYear();
+        var m = parseInt(parts[1], 10) || (new Date().getMonth() + 1);
+        var d = parseInt(parts[2], 10) || 1;
+
+        if (mode === 'year') {
+            var ny = y + dir;
+            return { start: fmtDate(ny, 1, 1), end: fmtDate(ny, 12, 31) };
+        }
+
+        if (mode === 'month') {
+            var dt = new Date(y, (m - 1) + dir, 1);
+            var my = dt.getFullYear();
+            var mm = dt.getMonth() + 1;
+            return { start: fmtDate(my, mm, 1), end: fmtDate(my, mm, getLastDay(my, mm)) };
+        }
+
+        // 기수 이동 (dir: -1 이전 기수, +1 다음 기수)
+        if (dir < 0) {
+            if (d >= 16) {
+                return { start: fmtDate(y, m, 1), end: fmtDate(y, m, 15) };
+            }
+            var prevDt = new Date(y, m - 2, 1);
+            var py = prevDt.getFullYear();
+            var pm = prevDt.getMonth() + 1;
+            return { start: fmtDate(py, pm, 16), end: fmtDate(py, pm, getLastDay(py, pm)) };
+        } else {
+            if (d <= 15) {
+                return { start: fmtDate(y, m, 16), end: fmtDate(y, m, getLastDay(y, m)) };
+            }
+            var nextDt = new Date(y, m, 1);
+            var nxy = nextDt.getFullYear();
+            var nxm = nextDt.getMonth() + 1;
+            return { start: fmtDate(nxy, nxm, 1), end: fmtDate(nxy, nxm, 15) };
+        }
+    }
+
+    function triggerDocSearch(doc, scopeEl, startInput, endInput) {
+        [startInput, endInput].forEach(function(inp) {
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            inp.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+
+        var btns = (scopeEl || doc).querySelectorAll('button');
+        for (var i = 0; i < btns.length; i++) {
+            var b = btns[i];
+            if (b.closest && b.closest('.bs-sales-period-bar-v63')) continue;
+            var t = String(b.innerText || '').trim();
+            if (/^(조회|검색|기간\s*조회|검색하기)$/.test(t)) {
+                b.click();
+                return;
+            }
+        }
+    }
+
+    function applyBarToDocument(doc) {
+        if (!doc || !doc.body) return;
+        if (doc.querySelector('.bs-sales-period-bar-v63')) return;
+
+        // 해당 문서의 date input 2개 찾기 (상단 헤더/메일 설정창 제외)
+        var allDates = Array.prototype.slice.call(doc.querySelectorAll('input[type="date"]')).filter(function(inp) {
+            if (inp.closest && inp.closest('#topbar, .bs-mobile-topbar-v59, #bs-badge-mail-modal, #salesWidget')) return false;
+            return true;
+        });
+
+        if (allDates.length < 2) return;
+
+        var startInput = allDates[0];
+        var endInput = allDates[1];
+        var scopeEl = startInput.closest('.modal, [id*="modal" i], .bs-modal-wrap-v36, .bs-inpage-modal-wrap-v29') || doc.body;
+        var scopeText = String(scopeEl.innerText || '');
+
+        if (!/조회기간|매출\s*기간|전체기간|신규\s*매출/.test(scopeText)) return;
+
+        var parentRow = startInput.parentElement;
+        if (!parentRow) return;
+
+        var bar = doc.createElement('div');
+        bar.className = 'bs-sales-period-bar-v63';
+        bar.style.cssText = [
+            'display:inline-flex',
+            'align-items:center',
+            'flex-wrap:wrap',
+            'gap:6px',
+            'padding:4px 8px',
+            'background:#0f172a',
+            'border:1px solid #334155',
+            'border-radius:8px'
+        ].join(';');
+
+        var modeSelect = doc.createElement('select');
+        modeSelect.className = 'bs-sp-mode-v63';
+        modeSelect.style.cssText = [
+            'height:28px',
+            'padding:0 8px',
+            'background:#1e293b',
+            'border:1px solid #475569',
+            'border-radius:6px',
+            'color:#f8fafc',
+            'font-size:12px',
+            'font-weight:700',
+            'cursor:pointer',
+            'outline:none'
+        ].join(';');
+        modeSelect.innerHTML = [
+            '<option value="term">이번 기수</option>',
+            '<option value="month">이번 달</option>',
+            '<option value="year">올해</option>'
+        ].join('');
+
+        var navGroup = doc.createElement('div');
+        navGroup.style.cssText = 'display:inline-flex; align-items:center; gap:2px;';
+
+        var prevBtn = doc.createElement('button');
+        prevBtn.type = 'button';
+        prevBtn.innerText = '◀ 이전';
+        prevBtn.style.cssText = 'height:28px; padding:0 9px; background:#334155; border:1px solid #475569; border-radius:6px 0 0 6px; color:#f8fafc; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap;';
+
+        var nextBtn = doc.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.innerText = '다음 ▶';
+        nextBtn.style.cssText = 'height:28px; padding:0 9px; background:#334155; border:1px solid #475569; border-radius:0 6px 6px 0; color:#f8fafc; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap;';
+
+        navGroup.appendChild(prevBtn);
+        navGroup.appendChild(nextBtn);
+
+        var divider = doc.createElement('span');
+        divider.style.cssText = 'display:inline-block; width:1px; height:16px; background:#475569; margin:0 2px;';
+
+        var tilde = doc.createElement('span');
+        tilde.innerText = '~';
+        tilde.style.cssText = 'color:#94a3b8; font-weight:700; font-size:12.5px;';
+
+        var dateStyle = [
+            'height:28px',
+            'padding:0 7px',
+            'background:#1e293b',
+            'border:1px solid #475569',
+            'border-radius:6px',
+            'color:#60a5fa',
+            'font-size:12px',
+            'font-weight:800',
+            'font-family:monospace',
+            'color-scheme:dark',
+            'outline:none'
+        ].join(';');
+
+        startInput.style.cssText = dateStyle;
+        endInput.style.cssText = dateStyle;
+
+        parentRow.insertBefore(bar, startInput);
+
+        // 기존 '~' 텍스트 및 '조회기간' 라벨 정리
+        Array.prototype.slice.call(parentRow.childNodes).forEach(function(node) {
+            if (node.nodeType === 3 && (node.textContent.trim() === '~' || node.textContent.trim() === '조회기간')) {
+                node.textContent = '';
+            }
+        });
+        Array.prototype.slice.call(parentRow.children).forEach(function(ch) {
+            if (ch !== bar && String(ch.innerText || '').trim() === '조회기간') {
+                ch.style.display = 'none';
+            }
+        });
+
+        bar.appendChild(modeSelect);
+        bar.appendChild(navGroup);
+        bar.appendChild(divider);
+        bar.appendChild(startInput);
+        bar.appendChild(tilde);
+        bar.appendChild(endInput);
+
+        function applyRange(range, shouldSearch) {
+            startInput.value = range.start;
+            endInput.value = range.end;
+            if (shouldSearch) {
+                triggerDocSearch(doc, scopeEl, startInput, endInput);
+            }
+        }
+
+        // 기본값: 이번 기수
+        modeSelect.value = 'term';
+        var initRange = getRangeForMode('term');
+        if (startInput.value !== initRange.start || endInput.value !== initRange.end) {
+            applyRange(initRange, true);
+        }
+
+        modeSelect.addEventListener('change', function() {
+            applyRange(getRangeForMode(modeSelect.value), true);
+        });
+
+        prevBtn.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            applyRange(shiftRange(modeSelect.value, startInput.value, -1), true);
+        });
+
+        nextBtn.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            applyRange(shiftRange(modeSelect.value, startInput.value, 1), true);
+        });
+    }
+
+    function scanAllDocuments() {
+        // 1) 메인 문서 검사
+        applyBarToDocument(document);
+
+        // 2) 인페이지 모달 내 모든 iframe 검사
+        var iframes = document.querySelectorAll('iframe');
+        for (var i = 0; i < iframes.length; i++) {
+            try {
+                var iDoc = iframes[i].contentDocument || (iframes[i].contentWindow && iframes[i].contentWindow.document);
+                if (iDoc) applyBarToDocument(iDoc);
+            } catch (e) {}
+        }
+    }
+
+    setInterval(scanAllDocuments, 500);
+    scanAllDocuments();
+    console.log('[Cellvia Sim] Sales Period Search Bar (iframe Supported) Loaded: Version-2.0');
+})();
+// ============================================================================
+// [64] 🔍 매출 기간 검색 결과 회원번호 LIKE 필터링 패치 (신규 등록 행 보호 + 집계 자동 갱신) [Version-2.0]
+// ============================================================================
+(function initSalesMemberIdLikeFilterV2_0() {
+    function injectStyle(doc) {
+        if (!doc || !doc.head || doc.getElementById('bs-member-id-filter-style-v64')) return;
+        var st = doc.createElement('style');
+        st.id = 'bs-member-id-filter-style-v64';
+        st.textContent = '.bs-member-id-hidden-v64 { display: none !important; }';
+        doc.head.appendChild(st);
+    }
+
+    function getMemberIdColIndex(table) {
+        if (!table) return 1;
+        var ths = table.querySelectorAll('thead th');
+        for (var i = 0; i < ths.length; i++) {
+            var t = String(ths[i].innerText || '').trim();
+            if (t.indexOf('회원번호') !== -1 || t.toUpperCase() === 'ID') {
+                return i;
+            }
+        }
+        return 1;
+    }
+
+    function parseNumFromCell(cell) {
+        if (!cell) return 0;
+        var inp = cell.querySelector('input');
+        var raw = inp ? inp.value : cell.innerText;
+        var n = parseFloat(String(raw || '0').replace(/[^0-9.-]/g, ''));
+        return isNaN(n) ? 0 : n;
+    }
+
+    function getCellMemberText(cell) {
+        if (!cell) return '';
+        var inp = cell.querySelector('input');
+        if (inp) return String(inp.value || '').trim().toLowerCase();
+        var sel = cell.querySelector('select');
+        if (sel) {
+            var optTxt = (sel.selectedIndex >= 0 && sel.options[sel.selectedIndex]) ? sel.options[sel.selectedIndex].text : '';
+            return (String(sel.value || '') + ' ' + String(optTxt || '')).trim().toLowerCase();
+        }
+        return String(cell.innerText || '').trim().toLowerCase();
+    }
+
+    function isNewOrEditingRow(doc, tr, memberCell, cellText) {
+        if (!tr) return false;
+        // 1) 현재 사용자가 입력 중인 행은 절대 숨기지 않음
+        if (doc.activeElement && tr.contains(doc.activeElement)) return true;
+        // 2) 신규 등록용 임시 ID/클래스/속성이 있는 행 보호
+        var rowSig = [
+            tr.id || '',
+            tr.className || '',
+            tr.getAttribute('data-id') || '',
+            tr.getAttribute('data-sale-id') || '',
+            tr.getAttribute('data-is-new') || ''
+        ].join(' ').toLowerCase();
+        if (/\b(new|temp|draft|adding)\b|new_|temp_/.test(rowSig)) return true;
+        // 3) 회원번호 칸에 입력창/선택창이 있고 아직 비어 있는 신규 행 보호
+        var editable = memberCell && memberCell.querySelector('input, select');
+        if (editable && !cellText) return true;
+        return false;
+    }
+
+    function updateSummaryTotals(scopeEl, table, colIdx) {
+        if (!scopeEl || !table) return;
+        var ths = table.querySelectorAll('thead th');
+        var cvIdx = -1, pvIdx = -1;
+        for (var i = 0; i < ths.length; i++) {
+            var txt = String(ths[i].innerText || '').trim().toUpperCase();
+            if (txt === 'CV') cvIdx = i;
+            if (txt === 'PV') pvIdx = i;
+        }
+
+        var rows = table.querySelectorAll('tbody tr');
+        var visibleCount = 0;
+        var sumCv = 0;
+        var sumPv = 0;
+
+        for (var r = 0; r < rows.length; r++) {
+            var tr = rows[r];
+            if (tr.querySelector('td[colspan]') || tr.cells.length <= colIdx) continue;
+            if (tr.classList.contains('bs-member-id-hidden-v64') || tr.style.display === 'none') continue;
+            visibleCount++;
+            if (cvIdx >= 0 && tr.cells[cvIdx]) sumCv += parseNumFromCell(tr.cells[cvIdx]);
+            if (pvIdx >= 0 && tr.cells[pvIdx]) sumPv += parseNumFromCell(tr.cells[pvIdx]);
+        }
+
+        var nodes = scopeEl.querySelectorAll('div, span, strong, p');
+        for (var j = 0; j < nodes.length; j++) {
+            var el = nodes[j];
+            if (el.children.length > 1) continue;
+            var t = String(el.innerText || '');
+            if (/조회\s*건수\s*:\s*\d+건/.test(t)) {
+                el.innerText = t.replace(/조회\s*건수\s*:\s*\d+건/, '조회 건수: ' + visibleCount + '건');
+            } else if (/합계\s*CV\s*:/.test(t) && /합계\s*PV\s*:/.test(t)) {
+                el.innerText = '합계 CV: ' + sumCv.toLocaleString('ko-KR') + ' CV / 합계 PV: ' + sumPv.toLocaleString('ko-KR') + ' PV';
+            }
+        }
+    }
+
+    function applyFilterToTable(doc, scopeEl, table, keyword) {
+        if (!table) return;
+        var colIdx = getMemberIdColIndex(table);
+        var q = String(keyword || '').trim().toLowerCase();
+        var rows = table.querySelectorAll('tbody tr');
+
+        for (var i = 0; i < rows.length; i++) {
+            var tr = rows[i];
+            if (tr.querySelector('td[colspan]') || tr.cells.length <= colIdx) continue;
+
+            var cell = tr.cells[colIdx];
+            var cellText = getCellMemberText(cell);
+
+            if (!q || isNewOrEditingRow(doc, tr, cell, cellText) || cellText.indexOf(q) !== -1) {
+                tr.classList.remove('bs-member-id-hidden-v64');
+            } else {
+                tr.classList.add('bs-member-id-hidden-v64');
+            }
+        }
+
+        updateSummaryTotals(scopeEl, table, colIdx);
+    }
+
+    function enhanceDocument(doc) {
+        if (!doc || !doc.body) return;
+        if (doc.querySelector('.bs-member-id-filter-wrap-v64')) return;
+
+        var tables = doc.querySelectorAll('table');
+        var targetTable = null;
+        for (var i = 0; i < tables.length; i++) {
+            var headTxt = String((tables[i].tHead && tables[i].tHead.innerText) || '');
+            if (headTxt.indexOf('회원번호') !== -1 && headTxt.indexOf('매출일자') !== -1) {
+                targetTable = tables[i];
+                break;
+            }
+        }
+        if (!targetTable) return;
+
+        var scopeEl = targetTable.closest('.modal, [id*="modal" i], .bs-modal-wrap-v36, .bs-inpage-modal-wrap-v29') || doc.body;
+        injectStyle(doc);
+
+        var wrap = doc.createElement('div');
+        wrap.className = 'bs-member-id-filter-wrap-v64';
+        wrap.style.cssText = [
+            'display:inline-flex',
+            'align-items:center',
+            'gap:5px',
+            'padding:3px 8px',
+            'background:#0f172a',
+            'border:1px solid #475569',
+            'border-radius:6px',
+            'margin-left:8px'
+        ].join(';');
+
+        var label = doc.createElement('span');
+        label.innerText = '회원번호';
+        label.style.cssText = 'font-size:11.5px; font-weight:700; color:#93c5fd; white-space:nowrap;';
+
+        var input = doc.createElement('input');
+        input.type = 'text';
+        input.className = 'bs-member-id-filter-input-v64';
+        input.placeholder = '회원번호 LIKE 검색 (예: 1199)';
+        input.autocomplete = 'off';
+        input.style.cssText = [
+            'width:155px',
+            'height:24px',
+            'padding:0 6px',
+            'background:#1e293b',
+            'border:1px solid #334155',
+            'border-radius:4px',
+            'color:#f8fafc',
+            'font-size:12px',
+            'outline:none'
+        ].join(';');
+
+        var clearBtn = doc.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.innerText = '✕';
+        clearBtn.title = '필터 초기화';
+        clearBtn.style.cssText = [
+            'background:transparent',
+            'border:none',
+            'color:#94a3b8',
+            'font-size:12px',
+            'font-weight:700',
+            'cursor:pointer',
+            'padding:0 3px',
+            'display:none'
+        ].join(';');
+
+        wrap.appendChild(label);
+        wrap.appendChild(input);
+        wrap.appendChild(clearBtn);
+
+        var inserted = false;
+        var summaryNodes = scopeEl.querySelectorAll('div, span');
+        for (var j = 0; j < summaryNodes.length; j++) {
+            var sn = summaryNodes[j];
+            if (sn.children.length <= 5 && /라인/.test(String(sn.innerText || '')) && /전체/.test(String(sn.innerText || ''))) {
+                sn.appendChild(wrap);
+                inserted = true;
+                break;
+            }
+        }
+        if (!inserted && targetTable.parentElement) {
+            var bar = doc.createElement('div');
+            bar.style.cssText = 'display:flex; justify-content:flex-end; margin-bottom:6px;';
+            bar.appendChild(wrap);
+            targetTable.parentElement.insertBefore(bar, targetTable);
+        }
+
+        function runFilter() {
+            clearBtn.style.display = input.value ? 'inline-block' : 'none';
+            applyFilterToTable(doc, scopeEl, targetTable, input.value);
+        }
+
+        input.addEventListener('input', runFilter);
+        clearBtn.addEventListener('click', function(e) {
+            e.preventDefault();
+            input.value = '';
+            runFilter();
+            input.focus();
+        });
+
+        var tbody = targetTable.tBodies && targetTable.tBodies[0];
+        if (tbody && !tbody._bsMemberIdObserverV64) {
+            tbody._bsMemberIdObserverV64 = true;
+            var obs = new MutationObserver(function() {
+                if (input.value.trim()) {
+                    applyFilterToTable(doc, scopeEl, targetTable, input.value);
+                }
+            });
+            obs.observe(tbody, { childList: true });
+        }
+    }
+
+    function scanAllDocs() {
+        enhanceDocument(document);
+        var iframes = document.querySelectorAll('iframe');
+        for (var i = 0; i < iframes.length; i++) {
+            try {
+                var iDoc = iframes[i].contentDocument || (iframes[i].contentWindow && iframes[i].contentWindow.document);
+                if (iDoc) enhanceDocument(iDoc);
+            } catch (e) {}
+        }
+    }
+
+    setInterval(scanAllDocs, 500);
+    scanAllDocs();
+    console.log('[Cellvia Sim] Sales Search Member ID LIKE Filter (New Row Protected) Loaded: Version-2.0');
+})();
+// ============================================================================
+// [65] 💾 매출 기간 검색 신규매출 DB 직접 저장 + 중복 합산 방지 & 캐시 차단 [Version-5.2]
+// ============================================================================
+(function initSalesModalDirectDbSaveV5_2() {
+    function getAuthToken() {
+        return (
+            window.authToken ||
+            localStorage.getItem('cellvia_auth_token') ||
+            localStorage.getItem('authToken') ||
+            sessionStorage.getItem('cellvia_auth_token') ||
+            sessionStorage.getItem('authToken') ||
+            ''
+        );
+    }
+
+    function getCanvasMode() {
+        return window.currentCanvasMode || localStorage.getItem('cellvia_canvas_mode') || 'main';
+    }
+
+    function getApiBase() {
+        if (window.API_BASE) return String(window.API_BASE).replace(/\/$/, '');
+        var host = String(window.location.hostname || '').toLowerCase();
+        var port = String(window.location.port || '');
+        if ((host === '127.0.0.1' || host === 'localhost') && port && port !== '3005') {
+            return 'http://localhost:3005';
+        }
+        return '';
+    }
+
+    function parseCleanNumber(val) {
+        var n = Number(String(val || '0').replace(/[^0-9.-]/g, ''));
+        return isNaN(n) ? 0 : n;
+    }
+
+    // 1) 모든 매출 조회(GET /api/sales) 시 브라우저 캐시 완전 차단 (타임스탬프 + no-store)
+    function patchSalesNoCacheFetch(win) {
+        if (!win || !win.fetch || win._bsSalesNoCacheV65_52) return;
+        win._bsSalesNoCacheV65_52 = true;
+        var origFetch = win.fetch.bind(win);
+
+        win.fetch = function(input, init) {
+            var isStr = (typeof input === 'string');
+            var url = isStr ? input : (input && input.url ? input.url : '');
+            var method = String((init && init.method) || (!isStr && input && input.method) || 'GET').toUpperCase();
+
+            if (method === 'GET' && /\/api\/sales/i.test(url)) {
+                var sep = url.indexOf('?') !== -1 ? '&' : '?';
+                var bustUrl = url + sep + '_t=' + Date.now();
+                if (isStr) input = bustUrl;
+                init = init ? Object.assign({}, init) : {};
+                init.cache = 'no-store';
+            }
+            return origFetch(input, init);
+        };
+    }
+
+    function extractNewSaleRowPayload(btn) {
+        var row = btn.closest('div, tr, form');
+        while (row && row.querySelectorAll('input').length < 3 && row.parentElement) {
+            row = row.parentElement;
+        }
+        if (!row) return null;
+
+        var inputs = Array.prototype.slice.call(row.querySelectorAll('input'));
+        var sel = row.querySelector('select');
+
+        var memberId = '';
+        var txDate = '';
+        var category = sel ? String(sel.value || '매출').trim() : '매출';
+        var numericVals = [];
+
+        inputs.forEach(function(inp) {
+            var raw = String(inp.value || '').trim();
+            var sig = ((inp.id || '') + ' ' + (inp.name || '') + ' ' + (inp.placeholder || '')).toLowerCase();
+
+            if (inp.type === 'date' || /^\d{4}[-/]\d{2}[-/]\d{2}$/.test(raw)) {
+                txDate = raw.replace(/\//g, '-');
+            } else if (/^(vk|vj)-/i.test(raw) || (/member|회원/.test(sig) && !/cv|pv/.test(sig))) {
+                memberId = raw;
+            } else if (!memberId && inputs.indexOf(inp) === 0 && raw) {
+                memberId = raw;
+            } else {
+                numericVals.push(parseCleanNumber(raw));
+            }
+        });
+
+        var cv = numericVals.length >= 1 ? numericVals[0] : 0;
+        var pv = numericVals.length >= 2 ? numericVals[1] : cv;
+
+        return {
+            row: row,
+            payload: {
+                member_id: memberId,
+                category: category,
+                transaction_date: txDate || new Date().toISOString().slice(0, 10),
+                cv: cv,
+                pv: pv
+            }
+        };
+    }
+
+    function syncMainAppFromDb() {
+        // 메모리 중복 추가(unshift) 없이 DB 기준 재로딩만 실행
+        var reloaders = ['loadTreeData', 'refreshTreeData', 'loadAllData', 'fetchTreeData'];
+        for (var i = 0; i < reloaders.length; i++) {
+            if (typeof window[reloaders[i]] === 'function') {
+                try {
+                    window[reloaders[i]]();
+                    return;
+                } catch (e) {}
+            }
+        }
+    }
+
+    function clickSearchButtonInModal(doc, startEl) {
+        var scope = (startEl && startEl.closest('.modal, [id*="modal" i], .bs-modal-wrap-v36, .bs-inpage-modal-wrap-v29')) || doc.body;
+        if (!scope) return;
+        var btns = scope.querySelectorAll('button');
+        for (var i = 0; i < btns.length; i++) {
+            var t = String(btns[i].innerText || '').trim();
+            if (t === '조회') {
+                btns[i].click();
+                return;
+            }
+        }
+    }
+
+    function bindDirectSaveHandler(doc) {
+        if (!doc || !doc.body || doc._bsDirectSaveBoundV65_52) return;
+        doc._bsDirectSaveBoundV65_52 = true;
+
+        doc.addEventListener('click', function(e) {
+            var btn = e.target && e.target.closest ? e.target.closest('button') : null;
+            if (!btn) return;
+
+            var label = String(btn.innerText || '').trim();
+            if (!/등록\s*저장/.test(label)) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+
+            var extracted = extractNewSaleRowPayload(btn);
+            if (!extracted || !extracted.payload.member_id) {
+                alert('회원번호를 입력해 주세요.');
+                return;
+            }
+
+            var p = extracted.payload;
+            if (p.cv === 0 && p.pv === 0) {
+                alert('CV 또는 PV 금액을 입력해 주세요.');
+                return;
+            }
+
+            var origText = btn.innerText;
+            btn.disabled = true;
+            btn.innerText = '저장 중...';
+
+            var headers = {
+                'Content-Type': 'application/json',
+                'x-canvas-mode': getCanvasMode()
+            };
+            var token = getAuthToken();
+            if (token) headers['x-auth-token'] = token;
+
+            fetch(getApiBase() + '/api/sales/history', {
+                method: 'POST',
+                headers: headers,
+                body: JSON.stringify(p)
+            })
+                .then(function(res) { return res.json(); })
+                .then(function(data) {
+                    btn.disabled = false;
+                    btn.innerText = origText;
+
+                    if (data && data.success && !data.ignored) {
+                        syncMainAppFromDb();
+                        clickSearchButtonInModal(doc, btn);
+
+                        var dateInputs = doc.querySelectorAll('input[type="date"]');
+                        var rangeNote = '';
+                        if (dateInputs.length >= 2 && dateInputs[0].value && dateInputs[1].value) {
+                            if (p.transaction_date < dateInputs[0].value || p.transaction_date > dateInputs[1].value) {
+                                rangeNote = '\n※ 등록일(' + p.transaction_date + ')이 현재 조회기간(' + dateInputs[0].value + ' ~ ' + dateInputs[1].value + ') 밖입니다. 해당 기간으로 이동하거나 [전체기간]을 눌러 확인해 주세요.';
+                            }
+                        }
+
+                        alert('DB에 신규 매출이 저장되었습니다.\n(' + p.member_id + ' / ' + p.transaction_date + ' / CV: ' + p.cv.toLocaleString('ko-KR') + ')' + rangeNote);
+                    } else {
+                        alert('DB 저장 실패: ' + ((data && (data.error || data.message)) || '서버 응답 오류'));
+                    }
+                })
+                .catch(function(err) {
+                    btn.disabled = false;
+                    btn.innerText = origText;
+                    alert('DB 저장 통신 오류: ' + err.message);
+                });
+        }, true);
+    }
+
+    function scanAll() {
+        patchSalesNoCacheFetch(window);
+        bindDirectSaveHandler(document);
+
+        var iframes = document.querySelectorAll('iframe');
+        for (var i = 0; i < iframes.length; i++) {
+            try {
+                var iWin = iframes[i].contentWindow;
+                var iDoc = iframes[i].contentDocument || (iWin && iWin.document);
+                if (iWin) patchSalesNoCacheFetch(iWin);
+                if (iDoc) bindDirectSaveHandler(iDoc);
+            } catch (e) {}
+        }
+    }
+
+    setInterval(scanAll, 500);
+    scanAll();
+    console.log('[Cellvia Sim] Sales Modal Direct DB Save (No Duplicate Sum) Loaded: Version-5.2');
+})();
+// ============================================================================
+// [66] 🎨 매출 기간 검색 모달 UI 컴팩트 패치 (라인 필터 상단 이동 + 중복 체크박스/열 밀림 수정) [Version-4.0]
+// ============================================================================
+(function initSalesModalUiCompactV4_0() {
+    var SEARCH_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+    var SAVE_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>';
+    var DELETE_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+
+    function injectCompactStyle(doc) {
+        if (!doc || !doc.head || doc.getElementById('bs-sales-modal-compact-v66')) return;
+        var st = doc.createElement('style');
+        st.id = 'bs-sales-modal-compact-v66';
+        st.textContent = [
+            '.bs-icon-btn-v66 { display: inline-flex !important; align-items: center !important; justify-content: center !important; width: 30px !important; height: 28px !important; padding: 0 !important; min-width: 30px !important; vertical-align: middle !important; position: relative !important; }',
+            '.bs-nav-icon-btn-v66 { min-width: 28px !important; padding-left: 8px !important; padding-right: 8px !important; }',
+            '.bs-chk-td-v66 { text-align: center !important; vertical-align: middle !important; width: 34px !important; }',
+            '.bs-line-filter-moved-v66 { display: inline-flex !important; align-items: center !important; gap: 4px !important; margin: 0 6px !important; flex-shrink: 0 !important; }',
+            '.bs-sr-only-v66 { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }'
+        ].join('\n');
+        doc.head.appendChild(st);
+    }
+
+    function applyIconButton(btn, svg, labelText) {
+        if (!btn || btn.querySelector('svg')) return;
+        btn.title = labelText;
+        btn.setAttribute('aria-label', labelText);
+        btn.innerHTML = svg + '<span class="bs-sr-only-v66">' + labelText + '</span>';
+        btn.classList.add('bs-icon-btn-v66');
+    }
+
+    function iconizeTableRowButtons(table) {
+        if (!table) return;
+        var btns = table.querySelectorAll('tbody button');
+        for (var i = 0; i < btns.length; i++) {
+            var btn = btns[i];
+            if (btn.querySelector('svg')) continue;
+            var txt = String(btn.innerText || '').trim();
+            if (txt === '저장') {
+                applyIconButton(btn, SAVE_SVG, '저장');
+            } else if (txt === '삭제') {
+                applyIconButton(btn, DELETE_SVG, '삭제');
+            }
+        }
+    }
+
+    // 중복 체크박스 제거 및 열 개수(thead vs tbody) 정확히 동기화
+    function syncRowCheckboxesAndAlign(doc, table) {
+        if (!table || !table.tHead) return;
+        var ths = table.querySelectorAll('thead th');
+        if (!ths.length) return;
+
+        var headChk = ths[0].querySelector('input[type="checkbox"]');
+        if (!headChk) return;
+
+        var rows = table.querySelectorAll('tbody tr');
+        for (var i = 0; i < rows.length; i++) {
+            var tr = rows[i];
+            if (tr.querySelector('td[colspan]') || tr.cells.length === 0) continue;
+
+            // 1) 패치로 추가된 체크박스와 원본 체크박스가 중복된 경우 즉시 제거
+            var allChks = tr.querySelectorAll('input[type="checkbox"]');
+            if (allChks.length > 1) {
+                var extraTds = tr.querySelectorAll('td.bs-chk-td-v66');
+                for (var e = 0; e < extraTds.length; e++) {
+                    extraTds[e].remove();
+                }
+                // 그래도 2개 이상이면 첫 번째 중복 체크박스 td 제거
+                allChks = tr.querySelectorAll('input[type="checkbox"]');
+                while (allChks.length > 1 && tr.cells.length > ths.length) {
+                    var dupTd = allChks[0].closest('td');
+                    if (dupTd) dupTd.remove();
+                    allChks = tr.querySelectorAll('input[type="checkbox"]');
+                }
+            }
+
+            // 2) 체크박스가 아예 없고 열 개수가 부족한 경우에만 1개 보충
+            var hasAnyChk = !!tr.querySelector('input[type="checkbox"]');
+            if (!hasAnyChk && tr.cells.length < ths.length) {
+                var td = doc.createElement('td');
+                td.className = 'bs-chk-td-v66';
+                var chk = doc.createElement('input');
+                chk.type = 'checkbox';
+                chk.className = 'bs-row-select-v66';
+                chk.style.cursor = 'pointer';
+                td.appendChild(chk);
+                tr.insertBefore(td, tr.firstChild);
+            }
+        }
+
+        if (!headChk.dataset.bsSelectAllBoundV66) {
+            headChk.dataset.bsSelectAllBoundV66 = '1';
+            headChk.addEventListener('change', function() {
+                var checked = headChk.checked;
+                var rowChks = table.querySelectorAll('tbody tr input[type="checkbox"]');
+                for (var j = 0; j < rowChks.length; j++) {
+                    var parentTr = rowChks[j].closest('tr');
+                    if (parentTr && parentTr.style.display !== 'none' && !parentTr.classList.contains('bs-member-id-hidden-v64')) {
+                        rowChks[j].checked = checked;
+                    }
+                }
+            });
+        }
+    }
+
+    // 3번째 행의 '라인: 전체 / 좌(A) / 우(B)'를 1번째 행의 '회원명 또는 ID 필터...' 좌측으로 이동
+    function moveLineFilterToTopBar(scope) {
+        if (!scope) return;
+
+        // 상단 행의 '회원명 또는 ID 필터...' 입력창 탐색
+        var filterInput = null;
+        var inputs = scope.querySelectorAll('input');
+        for (var i = 0; i < inputs.length; i++) {
+            var ph = String(inputs[i].placeholder || '');
+            if (ph.indexOf('회원명') !== -1 || ph.indexOf('ID 필터') !== -1) {
+                filterInput = inputs[i];
+                break;
+            }
+        }
+        if (!filterInput || !filterInput.parentElement) return;
+
+        // '전체', '좌(A)', '우(B)' 버튼이 담긴 라인 필터 컨테이너 탐색
+        var btns = scope.querySelectorAll('button');
+        var lineBtn = null;
+        for (var j = 0; j < btns.length; j++) {
+            if (btns[j].closest('table')) continue;
+            var t = String(btns[j].innerText || '').trim();
+            if (t === '좌(A)' || t === '우(B)') {
+                lineBtn = btns[j];
+                break;
+            }
+        }
+        if (!lineBtn) return;
+
+        // '전체', '좌(A)', '우(B)' 3개 버튼(및 '라인:' 라벨)을 감싸는 가장 가까운 컨테이너 찾기
+        var lineWrap = lineBtn.parentElement;
+        while (lineWrap && lineWrap !== scope) {
+            var txt = String(lineWrap.innerText || '');
+            if (txt.indexOf('전체') !== -1 && txt.indexOf('좌(A)') !== -1 && txt.indexOf('우(B)') !== -1) {
+                // 조회 건수나 합계까지 포함한 너무 큰 행 전체가 아니라면 이 컨테이너를 이동 대상으로 선택
+                if (txt.indexOf('조회 건수') === -1 && txt.indexOf('합계') === -1) {
+                    break;
+                }
+                // 행 전체에 바로 들어있는 경우, 직전 자식 단계에서 멈춤
+                lineWrap = lineBtn.parentElement;
+                break;
+            }
+            lineWrap = lineWrap.parentElement;
+        }
+        if (!lineWrap || lineWrap === scope) return;
+
+        // 이미 필터 입력창 바로 좌측에 있으면 스킵
+        if (lineWrap.nextElementSibling === filterInput) return;
+
+        lineWrap.classList.add('bs-line-filter-moved-v66');
+        filterInput.parentElement.insertBefore(lineWrap, filterInput);
+    }
+
+    // 3번째 행 중복 '회원번호 LIKE 검색' 입력 박스 숨김
+    function hideDuplicateMemberLikeFilter(scope) {
+        if (!scope) return;
+        var inputs = scope.querySelectorAll('input');
+        for (var i = 0; i < inputs.length; i++) {
+            var ph = String(inputs[i].placeholder || '');
+            var id = String(inputs[i].id || '');
+            if (ph.indexOf('LIKE') !== -1 || /member.*like/i.test(id)) {
+                var wrap = inputs[i].closest('div, label, span');
+                if (wrap && wrap !== scope && wrap.querySelectorAll('input').length === 1) {
+                    wrap.style.setProperty('display', 'none', 'important');
+                } else {
+                    inputs[i].style.setProperty('display', 'none', 'important');
+                }
+            }
+        }
+    }
+
+    function forceShowNewSaleRow(win, scope, newSaleSaveBtn) {
+        var newRow = newSaleSaveBtn.closest('div, form');
+        while (newRow && newRow.querySelectorAll('input').length < 3 && newRow.parentElement && newRow.parentElement !== scope) {
+            newRow = newRow.parentElement;
+        }
+        if (!newRow) return;
+
+        newRow.classList.remove('hidden', 'd-none');
+        newRow.style.setProperty('display', 'flex', 'important');
+        newRow.style.setProperty('align-items', 'center', 'important');
+        newRow.style.setProperty('flex-wrap', 'wrap', 'important');
+        newRow.style.setProperty('gap', '6px', 'important');
+
+        var p = newRow.parentElement;
+        while (p && p !== scope && p !== scope.ownerDocument.body) {
+            try {
+                if (win.getComputedStyle(p).display === 'none') {
+                    p.classList.remove('hidden', 'd-none');
+                    p.style.setProperty('display', 'block', 'important');
+                }
+            } catch (e) {}
+            p = p.parentElement;
+        }
+
+        var rowBtns = newRow.querySelectorAll('button');
+        for (var k = 0; k < rowBtns.length; k++) {
+            if (String(rowBtns[k].innerText || '').trim() === '닫기') {
+                rowBtns[k].style.setProperty('display', 'none', 'important');
+            }
+        }
+    }
+
+    function enhanceModalDoc(doc, win) {
+        if (!doc || !doc.body) return;
+
+        var tables = doc.querySelectorAll('table');
+        var targetTable = null;
+        for (var i = 0; i < tables.length; i++) {
+            var headTxt = String((tables[i].tHead && tables[i].tHead.innerText) || '');
+            if (headTxt.indexOf('회원번호') !== -1 && headTxt.indexOf('매출일자') !== -1) {
+                targetTable = tables[i];
+                break;
+            }
+        }
+        if (!targetTable) return;
+
+        var scope = targetTable.closest('.modal, [id*="modal" i], .bs-modal-wrap-v36, .bs-inpage-modal-wrap-v29') || doc.body;
+        injectCompactStyle(doc);
+
+        var allBtns = scope.querySelectorAll('button');
+        var newSaleToggleBtn = null;
+        var newSaleSaveBtn = null;
+
+        for (var j = 0; j < allBtns.length; j++) {
+            var b = allBtns[j];
+            if (b.closest('table')) continue;
+            var lbl = String(b.innerText || '').trim();
+
+            if (/이전/.test(lbl) && !b.dataset.bsNavIconV66) {
+                b.dataset.bsNavIconV66 = 'prev';
+                b.title = '이전';
+                b.setAttribute('aria-label', '이전');
+                b.innerText = '◀';
+                b.classList.add('bs-nav-icon-btn-v66');
+            } else if (/다음/.test(lbl) && !b.dataset.bsNavIconV66) {
+                b.dataset.bsNavIconV66 = 'next';
+                b.title = '다음';
+                b.setAttribute('aria-label', '다음');
+                b.innerText = '▶';
+                b.classList.add('bs-nav-icon-btn-v66');
+            }
+
+            if (lbl === '전체기간') {
+                b.style.setProperty('display', 'none', 'important');
+            }
+
+            if (lbl === '조회') {
+                applyIconButton(b, SEARCH_SVG, '조회');
+            }
+
+            if (/신규\s*매출\s*등록/.test(lbl)) {
+                newSaleToggleBtn = b;
+            }
+            if (/등록\s*저장/.test(lbl)) {
+                newSaleSaveBtn = b;
+                applyIconButton(b, SAVE_SVG, '등록 저장');
+            }
+        }
+
+        var isSaveVisible = newSaleSaveBtn && newSaleSaveBtn.offsetParent !== null;
+        if (newSaleToggleBtn && !isSaveVisible && !newSaleToggleBtn.dataset.bsAutoOpenedV66) {
+            newSaleToggleBtn.dataset.bsAutoOpenedV66 = '1';
+            newSaleToggleBtn.click();
+        }
+        if (newSaleToggleBtn) {
+            newSaleToggleBtn.style.setProperty('display', 'none', 'important');
+        }
+        if (newSaleSaveBtn) {
+            forceShowNewSaleRow(win || window, scope, newSaleSaveBtn);
+        }
+
+        // 라인 필터 상단 이동 + 중복 검색창 제거
+        moveLineFilterToTopBar(scope);
+        hideDuplicateMemberLikeFilter(scope);
+
+        // 중복 체크박스 정리 + 열 정렬 + 행 버튼 아이콘화
+        syncRowCheckboxesAndAlign(doc, targetTable);
+        iconizeTableRowButtons(targetTable);
+
+        var tbody = targetTable.tBodies && targetTable.tBodies[0];
+        if (tbody && !tbody._bsRowUiObserverV66) {
+            tbody._bsRowUiObserverV66 = true;
+            var obs = new MutationObserver(function() {
+                syncRowCheckboxesAndAlign(doc, targetTable);
+                iconizeTableRowButtons(targetTable);
+            });
+            obs.observe(tbody, { childList: true, subtree: true });
+        }
+    }
+
+    function scanAllDocs() {
+        enhanceModalDoc(document, window);
+        var iframes = document.querySelectorAll('iframe');
+        for (var i = 0; i < iframes.length; i++) {
+            try {
+                var iWin = iframes[i].contentWindow;
+                var iDoc = iframes[i].contentDocument || (iWin && iWin.document);
+                if (iDoc) enhanceModalDoc(iDoc, iWin);
+            } catch (e) {}
+        }
+    }
+
+    setInterval(scanAllDocs, 400);
+    scanAllDocs();
+    console.log('[Cellvia Sim] Sales Modal UI Compact Patch (Move Line Filter + Fix Dup Checkbox) Loaded: Version-4.0');
+})();
+// ============================================================================
+// [67] 📷 매출 기간 검색 모달 이미지 업로드 & 붙여넣기(Ctrl+V) OCR 자동 매출 등록 + 모달 즉시 새로고침 [Version-2.2]
+// ============================================================================
+(function initSalesImageOcrUploadV2_2() {
+    var UPLOAD_IMG_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
+    var tesseractLoadPromise = null;
+
+    function getAuthToken() {
+        return (
+            window.authToken ||
+            localStorage.getItem('cellvia_auth_token') ||
+            localStorage.getItem('authToken') ||
+            sessionStorage.getItem('cellvia_auth_token') ||
+            sessionStorage.getItem('authToken') ||
+            ''
+        );
+    }
+
+    function getCanvasMode() {
+        return window.currentCanvasMode || localStorage.getItem('cellvia_canvas_mode') || 'main';
+    }
+
+    function getApiBase() {
+        if (window.API_BASE) return String(window.API_BASE).replace(/\/$/, '');
+        var host = String(window.location.hostname || '').toLowerCase();
+        var port = String(window.location.port || '');
+        if ((host === '127.0.0.1' || host === 'localhost') && port && port !== '3005') {
+            return 'http://localhost:3005';
+        }
+        return '';
+    }
+
+    function loadTesseract() {
+        if (window.Tesseract) return Promise.resolve(window.Tesseract);
+        if (tesseractLoadPromise) return tesseractLoadPromise;
+
+        tesseractLoadPromise = new Promise(function(resolve, reject) {
+            var script = document.createElement('script');
+            script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+            script.onload = function() {
+                if (window.Tesseract) resolve(window.Tesseract);
+                else reject(new Error('Tesseract 로드 실패'));
+            };
+            script.onerror = function() {
+                tesseractLoadPromise = null;
+                reject(new Error('OCR 라이브러리(CDN)를 불러오지 못했습니다. 네트워크 연결을 확인해 주세요.'));
+            };
+            document.head.appendChild(script);
+        });
+        return tesseractLoadPromise;
+    }
+
+    function preprocessImageFile(file) {
+        return new Promise(function(resolve, reject) {
+            var reader = new FileReader();
+            reader.onload = function(e) {
+                var img = new Image();
+                img.onload = function() {
+                    var scale = img.width < 1600 ? 2 : 1;
+                    var canvas = document.createElement('canvas');
+                    canvas.width = img.width * scale;
+                    canvas.height = img.height * scale;
+                    var ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    resolve(canvas);
+                };
+                img.onerror = function() { reject(new Error('이미지를 읽을 수 없습니다.')); };
+                img.src = e.target.result;
+            };
+            reader.onerror = function() { reject(new Error('파일 읽기 오류')); };
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function parseNum(str) {
+        var n = Number(String(str || '0').replace(/[^0-9]/g, ''));
+        return isNaN(n) ? 0 : n;
+    }
+
+    function parseSalesRowsFromText(text) {
+        var lines = String(text || '').split(/\r?\n/);
+        var results = [];
+
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].trim();
+            if (!line) continue;
+
+            var idMatch = line.match(/(V[KJ])[-\s_]?(\d{5,8})/i);
+            if (!idMatch) continue;
+            var memberId = idMatch[1].toUpperCase() + '-' + idMatch[2];
+
+            var dateMatch = line.match(/(20\d{2})[-./](\d{2})[-./](\d{2})/);
+            var txDate = dateMatch
+                ? (dateMatch[1] + '-' + dateMatch[2] + '-' + dateMatch[3])
+                : new Date().toISOString().slice(0, 10);
+
+            var cvMatch = line.match(/([\d,]+)\s*CV/i);
+            var pvMatch = line.match(/([\d,]+)\s*PV/i);
+            var cv = cvMatch ? parseNum(cvMatch[1]) : 0;
+            var pv = pvMatch ? parseNum(pvMatch[1]) : cv;
+
+            if (cv === 0) {
+                var numTokens = line.match(/\b\d{1,3}(?:,\d{3})+\b/g) || [];
+                if (numTokens.length >= 2) {
+                    cv = parseNum(numTokens[0]);
+                    pv = parseNum(numTokens[1]);
+                } else if (numTokens.length === 1) {
+                    cv = parseNum(numTokens[0]);
+                    pv = cv;
+                }
+            }
+
+            if (cv === 0 && pv === 0) continue;
+
+            var category = /(구독|정기|오토)/.test(line) ? '구독' : '매출';
+
+            results.push({
+                member_id: memberId,
+                category: category,
+                transaction_date: txDate,
+                cv: cv,
+                pv: pv
+            });
+        }
+        return results;
+    }
+
+    // 신규등록 버튼에서 위로 올라가며 테이블(회원번호)과 조회 버튼을 모두 포함한 실제 모달 루트 탐색
+    function findSalesModalRoot(triggerBtn, doc) {
+        var el = triggerBtn ? triggerBtn.parentElement : null;
+        while (el && el !== doc.body) {
+            var hasTable = false;
+            var tables = el.querySelectorAll('table');
+            for (var i = 0; i < tables.length; i++) {
+                var headTxt = String((tables[i].tHead && tables[i].tHead.textContent) || '');
+                if (headTxt.indexOf('회원번호') !== -1 && headTxt.indexOf('매출일자') !== -1) {
+                    hasTable = true;
+                    break;
+                }
+            }
+            if (hasTable && findSearchButton(el)) {
+                return el;
+            }
+            el = el.parentElement;
+        }
+        return doc.body;
+    }
+
+    function findSearchButton(scope) {
+        if (!scope) return null;
+        var btns = scope.querySelectorAll('button');
+        for (var j = 0; j < btns.length; j++) {
+            var b = btns[j];
+            if (b.closest('table')) continue;
+            var txt = String(b.textContent || '').trim();
+            var title = String(b.title || b.getAttribute('aria-label') || '').trim();
+            if (txt === '조회' || title === '조회') {
+                return b;
+            }
+        }
+        return null;
+    }
+
+    function triggerSearchClick(searchBtn) {
+        if (!searchBtn) return;
+        try {
+            searchBtn.click();
+        } catch (e) {
+            searchBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        }
+    }
+
+    // 모달창만 즉시 새로고침 (조회 기간 자동 확장 + 글로벌 데이터 갱신 + 조회 버튼 재트리거)
+    function refreshModalOnly(doc, triggerBtn, savedRows) {
+        var modalRoot = findSalesModalRoot(triggerBtn, doc);
+        var searchBtn = findSearchButton(modalRoot);
+
+        // 1) 등록한 날짜가 현재 모달 조회 기간 밖이면 자동으로 기간 확장
+        if (modalRoot && Array.isArray(savedRows) && savedRows.length > 0) {
+            var dateInputs = Array.prototype.slice.call(modalRoot.querySelectorAll('input[type="date"]')).filter(function(inp) {
+                return !inp.closest('table');
+            });
+            if (dateInputs.length >= 2) {
+                var startInp = dateInputs[0];
+                var endInp = dateInputs[1];
+                var minDate = savedRows[0].transaction_date;
+                var maxDate = savedRows[0].transaction_date;
+
+                for (var d = 1; d < savedRows.length; d++) {
+                    if (savedRows[d].transaction_date < minDate) minDate = savedRows[d].transaction_date;
+                    if (savedRows[d].transaction_date > maxDate) maxDate = savedRows[d].transaction_date;
+                }
+
+                if (startInp.value && minDate < startInp.value) {
+                    startInp.value = minDate;
+                    startInp.dispatchEvent(new Event('input', { bubbles: true }));
+                    startInp.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                if (endInp.value && maxDate > endInp.value) {
+                    endInp.value = maxDate;
+                    endInp.dispatchEvent(new Event('input', { bubbles: true }));
+                    endInp.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            }
+        }
+
+        // 2) 조회 버튼 즉시 실행
+        triggerSearchClick(searchBtn);
+
+        // 3) 메인 계보도/실적 집계 및 전역 매출 데이터 재로딩 후 조회 버튼 한 번 더 실행
+        var win = (doc && doc.defaultView) || window;
+        var reloaders = ['loadTreeData', 'refreshTreeData', 'loadAllData', 'fetchTreeData'];
+        var reloadPromise = null;
+        for (var i = 0; i < reloaders.length; i++) {
+            var fn = win[reloaders[i]] || window[reloaders[i]];
+            if (typeof fn === 'function') {
+                try {
+                    var ret = fn();
+                    if (ret && typeof ret.then === 'function') reloadPromise = ret;
+                    break;
+                } catch (e) {}
+            }
+        }
+
+        if (reloadPromise) {
+            reloadPromise.then(function() {
+                triggerSearchClick(findSearchButton(findSalesModalRoot(triggerBtn, doc)));
+            }).catch(function() {});
+        } else {
+            setTimeout(function() {
+                triggerSearchClick(findSearchButton(findSalesModalRoot(triggerBtn, doc)));
+            }, 350);
+        }
+    }
+
+    function handleImageUpload(file, uploadBtn, doc) {
+        if (!file || !uploadBtn || uploadBtn.disabled) return;
+        var origHtml = uploadBtn.innerHTML;
+        uploadBtn.disabled = true;
+        uploadBtn.innerHTML = '<span style="font-size:11px;font-weight:700;">...</span>';
+        uploadBtn.title = '이미지 분석 중...';
+
+        Promise.all([loadTesseract(), preprocessImageFile(file)])
+            .then(function(arr) {
+                var Tesseract = arr[0];
+                var canvas = arr[1];
+                return Tesseract.recognize(canvas, 'kor+eng');
+            })
+            .then(function(res) {
+                var rawText = (res && res.data && res.data.text) ? res.data.text : '';
+                console.log('[Sales OCR Raw Text]\n' + rawText);
+
+                var rows = parseSalesRowsFromText(rawText);
+                if (!rows.length) {
+                    alert('이미지에서 등록할 매출 내역(회원번호, CV/PV)을 찾지 못했습니다.\n선명한 표 이미지로 다시 시도해 주세요.');
+                    return;
+                }
+
+                var preview = rows.map(function(r, idx) {
+                    return (idx + 1) + '. ' + r.transaction_date + ' | ' + r.member_id + ' | ' + r.category +
+                        ' | CV: ' + r.cv.toLocaleString('ko-KR') + ' / PV: ' + r.pv.toLocaleString('ko-KR');
+                }).join('\n');
+
+                if (!confirm('총 ' + rows.length + '건의 매출이 인식되었습니다.\nDB에 일괄 등록하시겠습니까?\n\n' + preview)) {
+                    return;
+                }
+
+                var headers = {
+                    'Content-Type': 'application/json',
+                    'x-canvas-mode': getCanvasMode()
+                };
+                var token = getAuthToken();
+                if (token) headers['x-auth-token'] = token;
+
+                var apiUrl = getApiBase() + '/api/sales/history';
+                var savedItems = [];
+                var failCount = 0;
+
+                return rows.reduce(function(chain, item) {
+                    return chain.then(function() {
+                        return fetch(apiUrl, {
+                            method: 'POST',
+                            headers: headers,
+                            body: JSON.stringify(item)
+                        })
+                            .then(function(r) { return r.json(); })
+                            .then(function(data) {
+                                if (data && data.success && !data.ignored) savedItems.push(item);
+                                else failCount++;
+                            })
+                            .catch(function() { failCount++; });
+                    });
+                }, Promise.resolve()).then(function() {
+                    // 1차 즉시 모달 갱신
+                    refreshModalOnly(doc, uploadBtn, savedItems);
+
+                    // 알림창이 비동기 렌더링을 막지 않도록 알림 후 2차 모달 갱신 보장
+                    setTimeout(function() {
+                        alert('이미지 매출 일괄 등록 완료!\n성공: ' + savedItems.length + '건' + (failCount ? ' / 실패: ' + failCount + '건' : ''));
+                        refreshModalOnly(doc, uploadBtn, savedItems);
+                    }, 120);
+                });
+            })
+            .catch(function(err) {
+                console.error('[Sales OCR Error]', err);
+                alert('이미지 분석 중 오류가 발생했습니다: ' + (err && err.message ? err.message : err));
+            })
+            .finally(function() {
+                uploadBtn.disabled = false;
+                uploadBtn.innerHTML = origHtml;
+                uploadBtn.title = '이미지로 매출 자동 등록 (클릭 또는 Ctrl+V 붙여넣기)';
+            });
+    }
+
+    function bindPasteListenerToDoc(doc) {
+        if (!doc || doc._bsOcrPasteBoundV67) return;
+        doc._bsOcrPasteBoundV67 = true;
+
+        doc.addEventListener('paste', function(e) {
+            var clipboard = e.clipboardData || (doc.defaultView && doc.defaultView.clipboardData);
+            if (!clipboard || !clipboard.items) return;
+
+            var imageFile = null;
+            for (var i = 0; i < clipboard.items.length; i++) {
+                var item = clipboard.items[i];
+                if (item && item.type && item.type.indexOf('image/') === 0) {
+                    imageFile = item.getAsFile();
+                    break;
+                }
+            }
+            if (!imageFile) return;
+
+            var uploadBtn = doc.querySelector('.bs-ocr-upload-btn-v67');
+            if (!uploadBtn || uploadBtn.offsetParent === null) return;
+
+            e.preventDefault();
+            handleImageUpload(imageFile, uploadBtn, doc);
+        });
+    }
+
+    function attachUploadButtonToDoc(doc) {
+        if (!doc || !doc.body) return;
+        bindPasteListenerToDoc(doc);
+
+        var btns = doc.querySelectorAll('button');
+        var saveBtn = null;
+
+        for (var i = 0; i < btns.length; i++) {
+            if (btns[i].closest('table')) continue;
+            var txt = String(btns[i].textContent || btns[i].title || '').trim();
+            if (/등록\s*저장/.test(txt)) {
+                saveBtn = btns[i];
+                break;
+            }
+        }
+        if (!saveBtn || !saveBtn.parentElement) return;
+        if (saveBtn.parentElement.querySelector('.bs-ocr-upload-btn-v67')) return;
+
+        var fileInput = doc.createElement('input');
+        fileInput.type = 'file';
+        fileInput.accept = 'image/*';
+        fileInput.style.display = 'none';
+
+        var uploadBtn = doc.createElement('button');
+        uploadBtn.type = 'button';
+        uploadBtn.className = 'bs-ocr-upload-btn-v67 bs-icon-btn-v66';
+        uploadBtn.title = '이미지로 매출 자동 등록 (클릭 또는 Ctrl+V 붙여넣기)';
+        uploadBtn.setAttribute('aria-label', '이미지로 매출 자동 등록');
+        uploadBtn.innerHTML = UPLOAD_IMG_SVG;
+        uploadBtn.style.cssText = 'background:#10b981;color:#fff;border:none;border-radius:6px;cursor:pointer;margin-left:4px;display:inline-flex;align-items:center;justify-content:center;width:30px;height:28px;padding:0;vertical-align:middle;';
+
+        uploadBtn.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            fileInput.value = '';
+            fileInput.click();
+        });
+
+        fileInput.addEventListener('change', function() {
+            if (fileInput.files && fileInput.files[0]) {
+                handleImageUpload(fileInput.files[0], uploadBtn, doc);
+            }
+        });
+
+        saveBtn.parentElement.insertBefore(fileInput, saveBtn.nextSibling);
+        saveBtn.parentElement.insertBefore(uploadBtn, fileInput.nextSibling);
+    }
+
+    function scanAllDocs() {
+        attachUploadButtonToDoc(document);
+        var iframes = document.querySelectorAll('iframe');
+        for (var i = 0; i < iframes.length; i++) {
+            try {
+                var iDoc = iframes[i].contentDocument || (iframes[i].contentWindow && iframes[i].contentWindow.document);
+                if (iDoc) attachUploadButtonToDoc(iDoc);
+            } catch (e) {}
+        }
+    }
+
+    setInterval(scanAllDocs, 500);
+    scanAllDocs();
+    console.log('[Cellvia Sim] Sales Modal Image OCR Upload & Paste + Verified Modal Refresh Loaded: Version-2.2');
+})();
+// ============================================================================
+// [68] 🗑️ 매출 기간 검색 모달 아이콘 버튼 클릭 보정 + DB 직접 삭제 & 즉시 화면 반영 [Version-1.1]
+// ============================================================================
+(function initSalesModalDirectDbDeleteV1_1() {
+    function getAuthToken() {
+        return (
+            window.authToken ||
+            localStorage.getItem('cellvia_auth_token') ||
+            localStorage.getItem('authToken') ||
+            sessionStorage.getItem('cellvia_auth_token') ||
+            sessionStorage.getItem('authToken') ||
+            ''
+        );
+    }
+
+    function getCanvasMode() {
+        return window.currentCanvasMode || localStorage.getItem('cellvia_canvas_mode') || 'main';
+    }
+
+    function getApiBase() {
+        if (window.API_BASE) return String(window.API_BASE).replace(/\/$/, '');
+        var host = String(window.location.hostname || '').toLowerCase();
+        var port = String(window.location.port || '');
+        if ((host === '127.0.0.1' || host === 'localhost') && port && port !== '3005') {
+            return 'http://localhost:3005';
+        }
+        return '';
+    }
+
+    function parseNum(val) {
+        var n = Number(String(val || '0').replace(/[^0-9.-]/g, ''));
+        return isNaN(n) ? 0 : n;
+    }
+
+    function injectPointerFixStyle(doc) {
+        if (!doc || !doc.head || doc.getElementById('bs-icon-pointer-fix-v68')) return;
+        var st = doc.createElement('style');
+        st.id = 'bs-icon-pointer-fix-v68';
+        st.textContent = '.bs-icon-btn-v66 svg, .bs-icon-btn-v66 span { pointer-events: none !important; }';
+        doc.head.appendChild(st);
+    }
+
+    function extractDirectId(tr, btn) {
+        var candidates = [
+            btn && btn.dataset && (btn.dataset.id || btn.dataset.saleId || btn.dataset.historyId),
+            tr && tr.dataset && (tr.dataset.id || tr.dataset.saleId || tr.dataset.historyId),
+            btn && btn.getAttribute('data-id'),
+            tr && tr.getAttribute('data-id')
+        ];
+        for (var i = 0; i < candidates.length; i++) {
+            if (candidates[i] && /^\d+$/.test(String(candidates[i]).trim())) {
+                return String(candidates[i]).trim();
+            }
+        }
+        var onclickStr = (btn && btn.getAttribute('onclick')) || '';
+        var m = onclickStr.match(/(\d{3,})/);
+        return m ? m[1] : '';
+    }
+
+    function extractRowData(tr) {
+        var text = String(tr.innerText || '');
+        var idMatch = text.match(/(V[KJ]-\d+)/i);
+        var memberId = idMatch ? idMatch[1].toUpperCase() : '';
+
+        var sel = tr.querySelector('select');
+        var category = sel ? String(sel.value || '').trim() : '';
+
+        var txDate = '';
+        var nums = [];
+        var inputs = tr.querySelectorAll('input');
+        for (var i = 0; i < inputs.length; i++) {
+            if (inputs[i].type === 'checkbox') continue;
+            var val = String(inputs[i].value || '').trim();
+            if (inputs[i].type === 'date' || /^\d{4}-\d{2}-\d{2}$/.test(val)) {
+                txDate = val;
+            } else if (/^V[KJ]-\d+$/i.test(val)) {
+                memberId = val.toUpperCase();
+            } else if (val !== '') {
+                nums.push(parseNum(val));
+            }
+        }
+
+        if (!txDate) {
+            var dm = text.match(/20\d{2}-\d{2}-\d{2}/);
+            if (dm) txDate = dm[0];
+        }
+
+        return {
+            member_id: memberId,
+            category: category,
+            transaction_date: txDate,
+            cv: nums.length >= 1 ? nums[0] : 0,
+            pv: nums.length >= 2 ? nums[1] : (nums.length === 1 ? nums[0] : 0)
+        };
+    }
+
+    // 전역 메모리 캐시 배열에서 삭제된 ID 즉시 제거
+    function removeFromGlobalCaches(targetId) {
+        var idStr = String(targetId);
+        ['allSalesHistory', 'salesHistoryData', 'salesData', 'globalSalesData', 'currentSalesList'].forEach(function(key) {
+            if (Array.isArray(window[key])) {
+                window[key] = window[key].filter(function(item) {
+                    return !item || String(item.id) !== idStr;
+                });
+            }
+        });
+    }
+
+    // 모달 상단 조회 건수 및 합계 CV/PV 즉시 재계산
+    function recalcModalSummary(scope, table) {
+        if (!scope || !table) return;
+        var rows = table.querySelectorAll('tbody tr');
+        var count = 0;
+        var sumCv = 0;
+        var sumPv = 0;
+
+        for (var i = 0; i < rows.length; i++) {
+            var tr = rows[i];
+            if (tr.style.display === 'none' || tr.classList.contains('bs-member-id-hidden-v64')) continue;
+            if (tr.querySelector('td[colspan]') || tr.cells.length === 0) continue;
+            var info = extractRowData(tr);
+            if (!info.member_id) continue;
+            count++;
+            sumCv += info.cv;
+            sumPv += info.pv;
+        }
+
+        var els = scope.querySelectorAll('div, span, p, strong');
+        for (var j = 0; j < els.length; j++) {
+            if (els[j].children.length > 0) continue;
+            var txt = String(els[j].textContent || '');
+            if (/조회\s*건수\s*:\s*\d+건/.test(txt)) {
+                els[j].textContent = txt.replace(/조회\s*건수\s*:\s*\d+건/, '조회 건수: ' + count + '건');
+            } else if (/합계\s*CV\s*:/.test(txt) && /합계\s*PV\s*:/.test(txt)) {
+                els[j].textContent = '합계 CV: ' + sumCv.toLocaleString('ko-KR') + ' CV / 합계 PV: ' + sumPv.toLocaleString('ko-KR') + ' PV';
+            }
+        }
+    }
+
+    function refreshAfterDelete(scope) {
+        if (scope) {
+            var btns = scope.querySelectorAll('button');
+            for (var i = 0; i < btns.length; i++) {
+                if (btns[i].closest('table')) continue;
+                var txt = String(btns[i].textContent || '').trim();
+                var title = String(btns[i].title || btns[i].getAttribute('aria-label') || '').trim();
+                if (txt === '조회' || title === '조회') {
+                    btns[i].click();
+                    break;
+                }
+            }
+        }
+        var reloaders = ['loadTreeData', 'refreshTreeData', 'loadAllData', 'fetchTreeData'];
+        for (var j = 0; j < reloaders.length; j++) {
+            if (typeof window[reloaders[j]] === 'function') {
+                try { window[reloaders[j]](); break; } catch (e) {}
+            }
+        }
+    }
+
+    function bindDirectDeleteHandler(doc) {
+        if (!doc || !doc.body) return;
+        injectPointerFixStyle(doc);
+        if (doc._bsDirectDeleteBoundV68_11) return;
+        doc._bsDirectDeleteBoundV68_11 = true;
+
+        doc.addEventListener('click', function(e) {
+            var btn = e.target && e.target.closest ? e.target.closest('button') : null;
+            if (!btn || !btn.closest('tbody')) return;
+
+            var label = String(btn.textContent || '').trim();
+            var title = String(btn.title || btn.getAttribute('aria-label') || '').trim();
+            if (label !== '삭제' && title !== '삭제') return;
+
+            var tr = btn.closest('tr');
+            if (!tr) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+
+            if (btn.disabled) return;
+            var rowInfo = extractRowData(tr);
+            if (!confirm('이 매출 내역을 DB에서 영구 삭제하시겠습니까?\n(' + rowInfo.member_id + ' / ' + rowInfo.transaction_date + ' / CV: ' + rowInfo.cv.toLocaleString('ko-KR') + ')')) {
+                return;
+            }
+
+            // tr.remove() 전에 모달 scope와 table 참조를 미리 확보
+            var table = tr.closest('table');
+            var scope = btn.closest('.modal, [id*="modal" i], .bs-modal-wrap-v36, .bs-inpage-modal-wrap-v29') || doc.body;
+
+            btn.disabled = true;
+            var headers = { 'x-canvas-mode': getCanvasMode() };
+            var token = getAuthToken();
+            if (token) headers['x-auth-token'] = token;
+
+            var apiBase = getApiBase();
+            var directId = extractDirectId(tr, btn);
+            var resolvedTargetId = '';
+
+            var resolveIdPromise = directId
+                ? Promise.resolve(directId)
+                : fetch(apiBase + '/api/sales/history?startDate=' + encodeURIComponent(rowInfo.transaction_date) + '&endDate=' + encodeURIComponent(rowInfo.transaction_date) + '&_t=' + Date.now(), {
+                    headers: headers,
+                    cache: 'no-store'
+                })
+                    .then(function(r) { return r.json(); })
+                    .then(function(d) {
+                        var list = Array.isArray(d) ? d : (d.data || d.rows || []);
+                        var found = list.find(function(x) {
+                            return String(x.member_id || '').toUpperCase() === rowInfo.member_id &&
+                                String(x.transaction_date || '').slice(0, 10) === rowInfo.transaction_date &&
+                                Number(x.cv || 0) === rowInfo.cv &&
+                                (!rowInfo.category || String(x.category || '').trim() === rowInfo.category);
+                        });
+                        return found ? String(found.id) : '';
+                    });
+
+            resolveIdPromise
+                .then(function(targetId) {
+                    if (!targetId) {
+                        throw new Error('DB에서 해당 매출 ID를 찾지 못했습니다.');
+                    }
+                    resolvedTargetId = targetId;
+                    return fetch(apiBase + '/api/sales/history/' + encodeURIComponent(targetId), {
+                        method: 'DELETE',
+                        headers: headers
+                    }).then(function(r) { return r.json(); });
+                })
+                .then(function(res) {
+                    if (res && res.success) {
+                        removeFromGlobalCaches(resolvedTargetId);
+                        tr.remove();
+                        recalcModalSummary(scope, table);
+                        setTimeout(function() { refreshAfterDelete(scope); }, 150);
+                    } else {
+                        btn.disabled = false;
+                        alert('DB 삭제 실패: ' + ((res && (res.error || res.message)) || '서버 오류'));
+                    }
+                })
+                .catch(function(err) {
+                    btn.disabled = false;
+                    alert('삭제 오류: ' + (err && err.message ? err.message : err));
+                });
+        }, true);
+    }
+
+    function scanAllDocs() {
+        bindDirectDeleteHandler(document);
+        var iframes = document.querySelectorAll('iframe');
+        for (var i = 0; i < iframes.length; i++) {
+            try {
+                var iDoc = iframes[i].contentDocument || (iframes[i].contentWindow && iframes[i].contentWindow.document);
+                if (iDoc) bindDirectDeleteHandler(iDoc);
+            } catch (e) {}
+        }
+    }
+
+    setInterval(scanAllDocs, 500);
+    scanAllDocs();
+    console.log('[Cellvia Sim] Sales Modal Direct DB Delete + Instant Visual Sync Loaded: Version-1.1');
+})();
+// ============================================================================
+// [69] 📐 비즈니스 내비게이터 [품위유지 등급 달성 현황] 2줄 헤더 + 카드 정렬 패치 [Version-2.0]
+// ============================================================================
+(function initNavigatorMaintenanceAlignV2_0() {
+    function injectAlignStyle(doc) {
+        if (!doc || !doc.head || doc.getElementById('bs-nav-maint-align-v69-2')) return;
+        var st = doc.createElement('style');
+        st.id = 'bs-nav-maint-align-v69-2';
+        st.textContent = [
+            '.bs-maint-header-v69 { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 12px !important; width: 100% !important; margin-bottom: 10px !important; }',
+            '.bs-maint-title-wrap-v69 { display: flex !important; flex-direction: column !important; gap: 3px !important; min-width: 0 !important; flex: 1 1 auto !important; }',
+            '.bs-maint-title-line1-v69 { font-size: 13px !important; font-weight: 700 !important; line-height: 1.3 !important; white-space: nowrap !important; }',
+            '.bs-maint-title-line2-v69 { font-size: 11.5px !important; line-height: 1.3 !important; opacity: 0.9 !important; white-space: nowrap !important; }',
+            '.bs-maint-badge-v69 { white-space: nowrap !important; flex-shrink: 0 !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; padding: 5px 10px !important; line-height: 1.2 !important; font-variant-numeric: tabular-nums !important; }',
+            '.bs-maint-cards-grid-v69 { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 8px !important; align-items: stretch !important; width: 100% !important; }',
+            '.bs-maint-card-v69 { display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: flex-start !important; text-align: center !important; padding: 10px 8px !important; min-height: 74px !important; box-sizing: border-box !important; gap: 4px !important; font-variant-numeric: tabular-nums !important; }'
+        ].join('\n');
+        doc.head.appendChild(st);
+    }
+
+    function formatTitleTwoLines(doc, titleEl) {
+        if (!titleEl || titleEl.dataset.bsTwoLineV69) return;
+
+        var rawHtml = titleEl.innerHTML || '';
+        // '(기준기수:' 앞에서 2줄로 분리 (기존 색상 span 유지)
+        var splitIdx = rawHtml.indexOf('(기준기수');
+        if (splitIdx === -1) splitIdx = rawHtml.indexOf('기준기수');
+        if (splitIdx === -1) return;
+
+        var line1 = rawHtml.slice(0, splitIdx).trim();
+        var line2 = rawHtml.slice(splitIdx).trim();
+
+        titleEl.innerHTML =
+            '<div class="bs-maint-title-line1-v69">' + line1 + '</div>' +
+            '<div class="bs-maint-title-line2-v69">' + line2 + '</div>';
+        titleEl.classList.add('bs-maint-title-wrap-v69');
+        titleEl.dataset.bsTwoLineV69 = '1';
+    }
+
+    function alignMaintenanceSection(doc) {
+        if (!doc || !doc.body) return;
+        injectAlignStyle(doc);
+
+        // '품위유지 등급 달성 현황' 헤더 행만 정확히 탐색 (카드 영역 포함 컨테이너 제외)
+        var divs = doc.querySelectorAll('div');
+        for (var i = 0; i < divs.length; i++) {
+            var el = divs[i];
+            var txt = String(el.textContent || '');
+            if (txt.indexOf('품위유지 등급 달성 현황') === -1) continue;
+            if (txt.indexOf('달성률') === -1) continue;
+            if (txt.indexOf('본인 당기 매출') !== -1 || txt.indexOf('유지 기준') !== -1) continue;
+
+            // 제목 요소와 달성률 배지 요소가 직계 자식인 헤더 행
+            if (el.children.length === 2) {
+                el.classList.add('bs-maint-header-v69');
+                formatTitleTwoLines(doc, el.children[0]);
+                el.children[1].classList.add('bs-maint-badge-v69');
+
+                // 하단 3개 카드 그리드만 별도로 탐색해 균등 정렬
+                var section = el.parentElement;
+                if (section) {
+                    var subDivs = section.querySelectorAll('div');
+                    for (var j = 0; j < subDivs.length; j++) {
+                        var sd = subDivs[j];
+                        if (sd.children.length === 3) {
+                            var sTxt = String(sd.textContent || '');
+                            if (sTxt.indexOf('유지 기준') !== -1 && sTxt.indexOf('부족분') !== -1) {
+                                sd.classList.add('bs-maint-cards-grid-v69');
+                                for (var k = 0; k < 3; k++) {
+                                    sd.children[k].classList.add('bs-maint-card-v69');
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    function scanAllDocs() {
+        alignMaintenanceSection(document);
+        var iframes = document.querySelectorAll('iframe');
+        for (var i = 0; i < iframes.length; i++) {
+            try {
+                var iDoc = iframes[i].contentDocument || (iframes[i].contentWindow && iframes[i].contentWindow.document);
+                if (iDoc) alignMaintenanceSection(iDoc);
+            } catch (e) {}
+        }
+    }
+
+    setInterval(scanAllDocs, 400);
+    scanAllDocs();
+    console.log('[Cellvia Sim] Navigator Maintenance Rank Status 2-Line Header Patch Loaded: Version-2.0');
+})();
+// ============================================================================
+// [70] 🔄 매출 등록/삭제 즉시 DOM·메모리 반영 + 내장 삭제함수 후킹 + 재렌더링 덮어쓰기 방지 [Version-7.2]
+// ============================================================================
+(function initSalesAutoSyncNoCacheV7_2() {
+    var syncTimer = null;
+    var lastDeletedTr = null;
+    var lastDeletedDoc = null;
+    var lastDeletedUid = '';
+    var lastDeletedKey = '';
+    var lastDeleteClickAt = 0;
+    var deletedKeys = {};
+    var deletedUids = {};
+
+    function getAuthToken() {
+        return (
+            window.authToken ||
+            localStorage.getItem('cellvia_auth_token') ||
+            localStorage.getItem('authToken') ||
+            sessionStorage.getItem('cellvia_auth_token') ||
+            sessionStorage.getItem('authToken') ||
+            ''
+        );
+    }
+
+    function getCanvasMode() {
+        return window.currentCanvasMode || localStorage.getItem('cellvia_canvas_mode') || 'main';
+    }
+
+    function getApiBase() {
+        if (window.API_BASE) return String(window.API_BASE).replace(/\/$/, '');
+        var host = String(window.location.hostname || '').toLowerCase();
+        var port = String(window.location.port || '');
+        if ((host === '127.0.0.1' || host === 'localhost') && port && port !== '3005') {
+            return 'http://localhost:3005';
+        }
+        return '';
+    }
+
+    function parseNum(val) {
+        var n = Number(String(val || '0').replace(/[^0-9.-]/g, ''));
+        return isNaN(n) ? 0 : n;
+    }
+
+    function makeRowKey(memberId, txDate, cv, pv) {
+        return [
+            String(memberId || '').toUpperCase().trim(),
+            String(txDate || '').slice(0, 10),
+            parseNum(cv),
+            parseNum(pv)
+        ].join('|');
+    }
+
+    function getRowKeyFromTr(tr) {
+        if (!tr) return '';
+        var memberId = tr.getAttribute('data-member-id') || tr.getAttribute('data-bs-orig-member') || (tr.cells[1] ? tr.cells[1].textContent : '');
+        var txDate = tr.getAttribute('data-bs-orig-date') || '';
+        var cv = tr.getAttribute('data-bs-orig-cv') || '';
+        var pv = tr.getAttribute('data-bs-orig-pv') || '';
+
+        if (!txDate || !cv) {
+            var inputs = tr.querySelectorAll('input');
+            var nums = [];
+            for (var i = 0; i < inputs.length; i++) {
+                if (inputs[i].type === 'checkbox') continue;
+                var v = String(inputs[i].value || '').trim();
+                if (inputs[i].type === 'date' || /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+                    if (!txDate) txDate = v;
+                } else if (v !== '' && /^[\d,.\-]+$/.test(v)) {
+                    nums.push(v);
+                }
+            }
+            if (!cv && nums[0]) cv = nums[0];
+            if (!pv) pv = nums[1] || cv;
+        }
+        return makeRowKey(memberId, txDate, cv, pv);
+    }
+
+    function collectAllWindowsAndDocs() {
+        var list = [{ win: window, doc: document }];
+        var iframes = document.querySelectorAll('iframe');
+        for (var i = 0; i < iframes.length; i++) {
+            try {
+                var iWin = iframes[i].contentWindow;
+                var iDoc = iframes[i].contentDocument || (iWin && iWin.document);
+                if (iWin && iDoc) list.push({ win: iWin, doc: iDoc });
+            } catch (e) {}
+        }
+        try {
+            if (window.salesSearchPopupWindow && !window.salesSearchPopupWindow.closed && window.salesSearchPopupWindow.document) {
+                list.push({ win: window.salesSearchPopupWindow, doc: window.salesSearchPopupWindow.document });
+            }
+        } catch (e) {}
+        return list;
+    }
+
+    function findSalesTbody(doc) {
+        if (!doc) return null;
+        var byId = doc.getElementById('sp-crud-tbody');
+        if (byId) return byId;
+
+        var delBtn = doc.querySelector('tbody .btn-row-del');
+        if (delBtn && delBtn.closest('tbody')) return delBtn.closest('tbody');
+
+        var tbodies = doc.querySelectorAll('tbody');
+        for (var b = 0; b < tbodies.length; b++) {
+            var tb = tbodies[b];
+            if (tb.offsetParent === null) continue;
+            if (/V[KJ]-\d{5,8}/i.test(String(tb.textContent || ''))) return tb;
+        }
+        return null;
+    }
+
+    function resolveMemberName(memberId) {
+        var target = String(memberId || '').toUpperCase();
+        try {
+            if (typeof window.getUniqueMembers === 'function') {
+                var members = window.getUniqueMembers() || [];
+                for (var i = 0; i < members.length; i++) {
+                    var mid = String(members[i].id || members[i].member_id || '').toUpperCase();
+                    if (mid === target) return members[i].name || '';
+                }
+            }
+        } catch (e) {}
+        return '';
+    }
+
+    function bindDeletePointerTracker(doc) {
+        if (!doc || doc._bsDelTrackBoundV70_72) return;
+        doc._bsDelTrackBoundV70_72 = true;
+
+        function captureTarget(e) {
+            var btn = e.target && e.target.closest ? e.target.closest('button.btn-row-del, button[title="삭제"]') : null;
+            if (!btn) return;
+            var tr = btn.closest('tr');
+            if (!tr) return;
+
+            lastDeletedTr = tr;
+            lastDeletedDoc = doc;
+            lastDeletedUid = tr.getAttribute('data-uid') || '';
+            lastDeleteClickAt = Date.now();
+            lastDeletedKey = getRowKeyFromTr(tr);
+        }
+
+        doc.addEventListener('pointerdown', captureTarget, true);
+        doc.addEventListener('mousedown', captureTarget, true);
+        doc.addEventListener('click', captureTarget, true);
+    }
+
+    function recalcModalSummaryInDoc(doc) {
+        if (!doc || !doc.body) return;
+        var tbody = findSalesTbody(doc);
+        if (!tbody) return;
+
+        var rows = tbody.querySelectorAll('tr');
+        var count = 0;
+        var sumCv = 0;
+        var sumPv = 0;
+
+        for (var i = 0; i < rows.length; i++) {
+            var tr = rows[i];
+            if (tr.style.display === 'none') continue;
+            if (tr.querySelector('td[colspan]') || tr.cells.length === 0) continue;
+
+            var nums = [];
+            var inputs = tr.querySelectorAll('input');
+            for (var k = 0; k < inputs.length; k++) {
+                if (inputs[k].type === 'checkbox' || inputs[k].type === 'date') continue;
+                var v = String(inputs[k].value || '').trim();
+                if (/^\d{4}-\d{2}-\d{2}$/.test(v) || /^V[KJ]-\d+$/i.test(v)) continue;
+                if (v !== '' && /^[\d,.\-]+$/.test(v)) nums.push(parseNum(v));
+            }
+            count++;
+            if (nums.length >= 1) sumCv += nums[0];
+            if (nums.length >= 2) sumPv += nums[1];
+            else if (nums.length === 1) sumPv += nums[0];
+        }
+
+        var els = doc.querySelectorAll('div, span, p, strong');
+        for (var j = 0; j < els.length; j++) {
+            if (els[j].children.length > 0) continue;
+            var txt = String(els[j].textContent || '');
+            if (/조회\s*건수\s*:\s*\d+건/.test(txt)) {
+                els[j].textContent = txt.replace(/조회\s*건수\s*:\s*\d+건/, '조회 건수: ' + count + '건');
+            } else if (/합계\s*CV\s*:/.test(txt) && /합계\s*PV\s*:/.test(txt)) {
+                els[j].textContent = '합계 CV: ' + sumCv.toLocaleString('ko-KR') + ' CV / 합계 PV: ' + sumPv.toLocaleString('ko-KR') + ' PV';
+            }
+        }
+    }
+
+    function purgeDeletedRowsFromDom() {
+        var now = Date.now();
+        collectAllWindowsAndDocs().forEach(function(t) {
+            var tbody = findSalesTbody(t.doc);
+            if (!tbody) return;
+            var removedAny = false;
+            var rows = tbody.querySelectorAll('tr');
+            for (var i = rows.length - 1; i >= 0; i--) {
+                var tr = rows[i];
+                var uid = tr.getAttribute('data-uid') || '';
+                var key = getRowKeyFromTr(tr);
+                var uidExpired = uid && deletedUids[uid] && (now - deletedUids[uid]) < 4000;
+                var keyExpired = key && deletedKeys[key] && (now - deletedKeys[key]) < 4000;
+                if (uidExpired || keyExpired) {
+                    tr.remove();
+                    removedAny = true;
+                }
+            }
+            if (removedAny) recalcModalSummaryInDoc(t.doc);
+        });
+    }
+
+    function insertSavedRowImmediately(reqItem, resData) {
+        if (!reqItem || !reqItem.member_id) return;
+        var savedId = (resData && (resData.id || (resData.data && resData.data.id))) ? String(resData.id || resData.data.id) : '';
+        var memberId = String(reqItem.member_id || '').toUpperCase();
+        var memberName = (resData && resData.member_name) || resolveMemberName(memberId);
+        var category = String(reqItem.category || '매출').trim();
+        var txDate = String(reqItem.transaction_date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+        var cv = parseNum(reqItem.cv);
+        var pv = parseNum(reqItem.pv !== undefined ? reqItem.pv : cv);
+        var uid = 'sale_uid_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+
+        var newRecord = {
+            id: savedId || uid,
+            member_id: memberId,
+            member_name: memberName,
+            category: category,
+            transaction_date: txDate,
+            cv: cv,
+            pv: pv
+        };
+
+        var targets = collectAllWindowsAndDocs();
+        targets.forEach(function(t) {
+            try {
+                if (Array.isArray(t.win.integrated_sales_history)) {
+                    t.win.integrated_sales_history.unshift(newRecord);
+                }
+            } catch (e) {}
+        });
+
+        targets.forEach(function(t) {
+            var doc = t.doc;
+            var tbody = findSalesTbody(doc);
+            if (!tbody) return;
+
+            var templateTr = null;
+            var existingRows = tbody.querySelectorAll('tr');
+            for (var r = 0; r < existingRows.length; r++) {
+                if (!existingRows[r].querySelector('td[colspan]') && existingRows[r].cells.length >= 6) {
+                    templateTr = existingRows[r];
+                    break;
+                }
+            }
+
+            for (var e = existingRows.length - 1; e >= 0; e--) {
+                if (existingRows[e].querySelector('td[colspan]')) existingRows[e].remove();
+            }
+
+            if (!templateTr) return;
+
+            var newTr = templateTr.cloneNode(true);
+            newTr.style.display = '';
+            newTr.setAttribute('data-uid', uid);
+            newTr.setAttribute('data-member-id', memberId);
+            newTr.setAttribute('data-bs-orig-member', memberId);
+            newTr.setAttribute('data-bs-orig-date', txDate);
+            newTr.setAttribute('data-bs-orig-cv', String(cv));
+            newTr.setAttribute('data-bs-orig-pv', String(pv));
+            if (savedId) newTr.setAttribute('data-id', savedId);
+
+            var cb = newTr.querySelector('input[type="checkbox"]');
+            if (cb) cb.checked = false;
+
+            if (newTr.cells[1]) newTr.cells[1].textContent = memberId;
+            if (newTr.cells[2]) newTr.cells[2].textContent = memberName;
+
+            var sel = newTr.querySelector('select');
+            if (sel) sel.value = category;
+
+            var numInputs = [];
+            var inputs = newTr.querySelectorAll('input');
+            for (var k = 0; k < inputs.length; k++) {
+                if (inputs[k].type === 'checkbox') continue;
+                var curVal = String(inputs[k].value || '').trim();
+                if (inputs[k].type === 'date' || /^\d{4}-\d{2}-\d{2}$/.test(curVal)) {
+                    inputs[k].value = txDate;
+                } else {
+                    numInputs.push(inputs[k]);
+                }
+            }
+            if (numInputs[0]) numInputs[0].value = cv.toLocaleString('ko-KR');
+            if (numInputs[1]) numInputs[1].value = pv.toLocaleString('ko-KR');
+
+            tbody.insertBefore(newTr, tbody.firstChild);
+            recalcModalSummaryInDoc(doc);
+        });
+    }
+
+    function removeDeletedRowImmediately(sourceTag) {
+        var now = Date.now();
+        var targetKey = lastDeletedKey;
+        var targetUid = lastDeletedUid;
+
+        if (targetKey) deletedKeys[targetKey] = now;
+        if (targetUid) deletedUids[targetUid] = now;
+
+        if (targetKey) {
+            collectAllWindowsAndDocs().forEach(function(t) {
+                try {
+                    if (Array.isArray(t.win.integrated_sales_history)) {
+                        t.win.integrated_sales_history = t.win.integrated_sales_history.filter(function(item) {
+                            if (!item) return false;
+                            var k = makeRowKey(
+                                item.member_id || item.memberId,
+                                item.transaction_date || item.date,
+                                item.cv,
+                                item.pv !== undefined ? item.pv : item.cv
+                            );
+                            return k !== targetKey;
+                        });
+                    }
+                } catch (e) {}
+            });
+        }
+
+        if (lastDeletedTr && lastDeletedTr.parentNode) {
+            var doc = lastDeletedDoc || lastDeletedTr.ownerDocument;
+            lastDeletedTr.remove();
+            recalcModalSummaryInDoc(doc);
+        }
+
+        purgeDeletedRowsFromDom();
+        // 백그라운드 재렌더링이 이전 행을 되살리는 경우를 방지하기 위해 짧게 2회 재확인
+        setTimeout(purgeDeletedRowsFromDom, 250);
+        setTimeout(purgeDeletedRowsFromDom, 700);
+
+        lastDeletedTr = null;
+        lastDeletedUid = '';
+        lastDeleteClickAt = 0;
+        console.log('[Cellvia Sim] Instant Delete OK (' + (sourceTag || 'fetch') + '):', targetKey);
+    }
+
+    function forceReloadSalesInBackground() {
+        if (syncTimer) clearTimeout(syncTimer);
+        syncTimer = setTimeout(function() {
+            var headers = { 'x-canvas-mode': getCanvasMode() };
+            var token = getAuthToken();
+            if (token) headers['x-auth-token'] = token;
+
+            var url = getApiBase() + '/api/sales/history?_t=' + Date.now();
+
+            fetch(url, { headers: headers, cache: 'no-store' })
+                .then(function(res) {
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    return res.json();
+                })
+                .then(function(data) {
+                    var rawList = Array.isArray(data) ? data : (data.data || data.rows || []);
+                    var now = Date.now();
+                    var freshList = rawList.filter(function(item) {
+                        if (!item) return false;
+                        var k = makeRowKey(
+                            item.member_id || item.memberId,
+                            item.transaction_date || item.date,
+                            item.cv,
+                            item.pv !== undefined ? item.pv : item.cv
+                        );
+                        return !(deletedKeys[k] && (now - deletedKeys[k]) < 5000);
+                    });
+
+                    collectAllWindowsAndDocs().forEach(function(t) {
+                        try { t.win.integrated_sales_history = freshList; } catch (e) {}
+                    });
+
+                    if (typeof window.refreshAfterSalesMutation === 'function') {
+                        try { window.refreshAfterSalesMutation(); } catch (e) {}
+                    }
+                    if (typeof window.searchPeriodSales === 'function') {
+                        try { window.searchPeriodSales(); } catch (e) {}
+                    }
+                    purgeDeletedRowsFromDom();
+                })
+                .catch(function(err) {
+                    console.warn('[Cellvia Sim] Direct Sales Sync Error:', err);
+                });
+        }, 120);
+    }
+
+    // 내장 삭제 전역 함수 직접 후킹
+    function hookGlobalDeleteFns(win) {
+        if (!win || win._bsDelFnHookedV70_72) return;
+        win._bsDelFnHookedV70_72 = true;
+
+        ['deleteSalesHistoryRow', 'deleteSaleRecord'].forEach(function(fnName) {
+            var orig = win[fnName];
+            if (typeof orig !== 'function') return;
+            win[fnName] = function() {
+                var ret = orig.apply(this, arguments);
+                if (ret && typeof ret.then === 'function') {
+                    ret.then(function() {
+                        removeDeletedRowImmediately(fnName);
+                        forceReloadSalesInBackground();
+                    }).catch(function() {});
+                } else {
+                    removeDeletedRowImmediately(fnName);
+                    forceReloadSalesInBackground();
+                }
+                return ret;
+            };
+        });
+    }
+
+    function hookFetchInWindow(win) {
+        if (!win || !win.fetch || win._bsSalesFetchHookedV70_72) return;
+        win._bsSalesFetchHookedV70_72 = true;
+
+        var origFetch = win.fetch.bind(win);
+        win.fetch = function(input, init) {
+            var url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+            var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+            var bodyStr = (init && typeof init.body === 'string') ? init.body : '';
+            var isApi = url.indexOf('/api/') !== -1;
+            var isSalesApi = url.indexOf('/api/sales') !== -1;
+
+            var recentDeleteClick = lastDeleteClickAt && (Date.now() - lastDeleteClickAt) < 15000;
+            var isDeleteReq = isApi && (
+                method === 'DELETE' ||
+                /delete|remove/i.test(url) ||
+                (recentDeleteClick && method !== 'GET' && (/delete|remove/i.test(bodyStr) || isSalesApi))
+            );
+            var isPostInsertReq = isSalesApi && !isDeleteReq && method === 'POST' && url.indexOf('/history') !== -1;
+
+            var parsedPostBody = null;
+            if (isPostInsertReq && bodyStr) {
+                try { parsedPostBody = JSON.parse(bodyStr); } catch (e) {}
+            }
+
+            if (isSalesApi && method === 'GET' && url.indexOf('/history') !== -1) {
+                var sep = url.indexOf('?') !== -1 ? '&' : '?';
+                var freshUrl = url.indexOf('_t=') !== -1 ? url : (url + sep + '_t=' + Date.now());
+                var mergedHeaders = new win.Headers((init && init.headers) || (input && input.headers) || {});
+                var token = getAuthToken();
+                if (token && !mergedHeaders.has('x-auth-token')) mergedHeaders.set('x-auth-token', token);
+                if (!mergedHeaders.has('x-canvas-mode')) mergedHeaders.set('x-canvas-mode', getCanvasMode());
+                var nextInit = Object.assign({}, init || {}, { headers: mergedHeaders, cache: 'no-store' });
+                input = typeof input === 'string' ? freshUrl : new win.Request(freshUrl, input);
+                init = nextInit;
+            }
+
+            var promise = origFetch(input, init);
+
+            if (isApi && (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE')) {
+                promise.then(function(res) {
+                    if (!res || !res.ok) return;
+                    if (isDeleteReq) {
+                        removeDeletedRowImmediately('fetch:' + method);
+                        forceReloadSalesInBackground();
+                    } else if (isPostInsertReq && parsedPostBody) {
+                        res.clone().json().then(function(resData) {
+                            if (resData && resData.success !== false && !resData.ignored) {
+                                insertSavedRowImmediately(parsedPostBody, resData);
+                            }
+                        }).catch(function() {
+                            insertSavedRowImmediately(parsedPostBody, null);
+                        });
+                        forceReloadSalesInBackground();
+                    } else if (isSalesApi) {
+                        forceReloadSalesInBackground();
+                    }
+                }).catch(function() {});
+            }
+
+            return promise;
+        };
+    }
+
+    function scanWindows() {
+        hookFetchInWindow(window);
+        hookGlobalDeleteFns(window);
+        bindDeletePointerTracker(document);
+        var iframes = document.querySelectorAll('iframe');
+        for (var i = 0; i < iframes.length; i++) {
+            try {
+                if (iframes[i].contentWindow) {
+                    hookFetchInWindow(iframes[i].contentWindow);
+                    hookGlobalDeleteFns(iframes[i].contentWindow);
+                }
+                var iDoc = iframes[i].contentDocument || (iframes[i].contentWindow && iframes[i].contentWindow.document);
+                if (iDoc) bindDeletePointerTracker(iDoc);
+            } catch (e) {}
+        }
+    }
+
+    scanWindows();
+    setInterval(scanWindows, 500);
+    console.log('[Cellvia Sim] Sales Modal Instant Insert+Delete + Re-render Guard Loaded: Version-7.2');
+})();
+// ============================================================================
+// [71] 📧 배지 파트너 리포트 자동 메일 - 기수 마감 3일 전(12일 / 말일-3일) 추가 + 특정 지정일 제거 [Version-1.1]
+// ============================================================================
+(function initBadgeMailPeriodD3PatchV1_1() {
+    function getNextPeriodD3Iso() {
+        var now = new Date();
+        var y = now.getFullYear();
+        var m = now.getMonth(); // 0~11
+        var d = now.getDate();
+
+        var lastDay = new Date(y, m + 1, 0).getDate();
+        var firstHalfD3 = 12;           // 전반기(1~15일) 마감 3일 전
+        var secondHalfD3 = lastDay - 3; // 후반기(16~말일) 마감 3일 전
+
+        var targetDate;
+        if (d <= firstHalfD3) {
+            targetDate = new Date(y, m, firstHalfD3);
+        } else if (d <= secondHalfD3) {
+            targetDate = new Date(y, m, secondHalfD3);
+        } else {
+            targetDate = new Date(y, m + 1, firstHalfD3);
+        }
+
+        var yy = targetDate.getFullYear();
+        var mm = String(targetDate.getMonth() + 1).padStart(2, '0');
+        var dd = String(targetDate.getDate()).padStart(2, '0');
+        return yy + '-' + mm + '-' + dd;
+    }
+
+    function enhanceBadgeMailModal() {
+        var modal = document.getElementById('bs-badge-mail-modal');
+        if (!modal || modal._bsPeriodD3PatchedV11) return;
+
+        var typeSel = modal.querySelector('#bs-bm-type');
+        if (!typeSel) return;
+        modal._bsPeriodD3PatchedV11 = true;
+
+        // 1) '특정 지정일 (1회)' 옵션 제거
+        var specificOpt = typeSel.querySelector('option[value="specific"]');
+        if (specificOpt) specificOpt.remove();
+
+        // 2) '기수 마감 3일 전' 옵션 추가
+        if (!typeSel.querySelector('option[value="period_d3"]')) {
+            var opt = document.createElement('option');
+            opt.value = 'period_d3';
+            opt.textContent = '기수 마감 3일 전 (매월 12일 / 말일-3일)';
+            typeSel.insertBefore(opt, typeSel.firstChild);
+        }
+
+        var dateInput = modal.querySelector('input[type="date"]');
+        var infoEl = document.createElement('div');
+        infoEl.id = 'bs-bm-d3-info';
+        infoEl.style.cssText = 'display:none; margin-top:4px; padding:6px 8px; border-radius:6px; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.35); color:#6ee7b7; font-size:11px; line-height:1.4;';
+        if (dateInput && dateInput.parentNode) {
+            dateInput.parentNode.appendChild(infoEl);
+        }
+
+        function syncPeriodD3UI() {
+            // 기존 저장값이 specific이거나 비어 있으면 period_d3로 자동 전환
+            if (!typeSel.value || typeSel.value === 'specific') {
+                typeSel.value = 'period_d3';
+            }
+
+            var isD3 = typeSel.value === 'period_d3';
+            if (isD3) {
+                var nextIso = getNextPeriodD3Iso();
+                if (dateInput) {
+                    dateInput.value = nextIso;
+                    dateInput.readOnly = true;
+                    dateInput.style.opacity = '0.75';
+                }
+                infoEl.style.display = 'block';
+                infoEl.textContent = '자동 발송 규칙: 전반기(매월 12일) · 후반기(매월 말일-3일) 지정 시각 발송 (다음 예정일: ' + nextIso + ')';
+            } else {
+                if (dateInput) {
+                    dateInput.readOnly = false;
+                    dateInput.style.opacity = '1';
+                }
+                infoEl.style.display = 'none';
+            }
+        }
+
+        typeSel.addEventListener('change', syncPeriodD3UI);
+        syncPeriodD3UI();
+        // 기존 저장값 로드 직후에도 UI 동기화
+        setTimeout(syncPeriodD3UI, 200);
+        setTimeout(syncPeriodD3UI, 600);
+    }
+
+    var obs = new MutationObserver(function() {
+        enhanceBadgeMailModal();
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+    enhanceBadgeMailModal();
+
+    console.log('[Cellvia Sim] Badge Report Mail Period D-3 Option Patch (Specific Removed) Loaded: Version-1.1');
+})();
