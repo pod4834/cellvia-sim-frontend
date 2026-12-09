@@ -181,161 +181,97 @@ window.updateSetting = function(arg1, arg2) {
 window.updateCardSetting = window.updateSetting;
 window.toggleCardSetting = window.updateSetting;
 
-// ============================================================================
-// [05] 우측 위젯 체크박스 연동 및 닫기 제어
-// ============================================================================
-window.closeWidgetGlobal = function(e, widgetId, chkId) {
-    if (e) {
-        e.preventDefault();
-        e.stopPropagation();
+(() => {
+    'use strict';
+
+    // 중복 초기화 방지
+    if (window.__BS_WIDGET_CONTROLLER__) return;
+
+    function isSalesFilterWidget(widgetId) {
+        if (!widgetId) return false;
+        const lower = String(widgetId).toLowerCase();
+        return lower.includes('filter') || lower.includes('sales-search');
     }
 
-    if (widgetId === 'filterWidget' || String(chkId).includes('sales-search')) {
-        if (typeof window.toggleSalesSearchPopup === 'function') {
+    function getWidgetElement(widgetId) {
+        if (!widgetId) return null;
+        return document.getElementById(widgetId) || document.querySelector(`[data-widget-id="${CSS.escape(String(widgetId))}"]`);
+    }
+
+    function applyDomOpenState(el, shouldOpen, displayValue = 'block') {
+        if (!el) return;
+        el.dataset.open = shouldOpen ? 'true' : 'false';
+        el.classList.toggle('is-open', shouldOpen);
+        el.classList.toggle('open', shouldOpen);
+        el.setAttribute('aria-hidden', shouldOpen ? 'false' : 'true');
+        el.style.display = shouldOpen ? displayValue : 'none';
+    }
+
+    function isWidgetOpen(widgetId) {
+        const el = getWidgetElement(widgetId);
+        if (!el) return false;
+        if (el.dataset.open === 'true') return true;
+        if (el.dataset.open === 'false') return false;
+        const style = window.getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+    }
+
+    /**
+     * 위젯 열기 (중복 호출 시 상태만 동기화)
+     */
+    function openWidget(widgetId, options = {}) {
+        if (!widgetId) return false;
+
+        if (isSalesFilterWidget(widgetId) && typeof window.toggleSalesSearchPopup === 'function') {
+            window.toggleSalesSearchPopup(true);
+        }
+
+        const el = getWidgetElement(widgetId);
+        if (el) {
+            applyDomOpenState(el, true, options.display || el.dataset.openDisplay || 'block');
+        }
+        return true;
+    }
+
+    /**
+     * 위젯 닫기 (toggle을 부르지 않고 직접 닫기만 수행)
+     */
+    function closeWidget(widgetId) {
+        if (!widgetId) return false;
+
+        if (isSalesFilterWidget(widgetId) && typeof window.toggleSalesSearchPopup === 'function') {
             window.toggleSalesSearchPopup(false);
         }
-        return;
-    }
 
-    let chk = document.getElementById(chkId);
-    if (!chk) {
-        const labels = Array.from(document.querySelectorAll('label'));
-        const targetLabel = labels.find(lbl =>
-            lbl.innerText.includes('매출 기간 검색') ||
-            lbl.innerText.includes('기간 매출') ||
-            lbl.innerText.includes('매출 기간')
-        );
-        if (targetLabel) chk = targetLabel.querySelector('input[type="checkbox"]');
-    }
-
-    if (chk) chk.checked = false;
-
-    if (typeof window.toggleWidgetGlobal === 'function') {
-        window.toggleWidgetGlobal(chkId || 'chk-filter-widget', widgetId);
-    } else {
-        const widget = document.getElementById(widgetId) || document.querySelector(`.${widgetId}`);
-        if (widget) widget.style.setProperty('display', 'none', 'important');
-    }
-};
-
-window.hideInlineSalesSearchPanels = function() {
-    const inlineIds = ['salesSearchWidget', 'salesSearchModal', 'periodSearchWidget', 'sales-search-panel', 'period-search-panel', 'filterWidget'];
-    inlineIds.forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.style.setProperty('display', 'none', 'important');
-    });
-};
-
-window.toggleWidgetGlobal = function(chkId, widgetId) {
-    let chk = document.getElementById(chkId);
-    if (!chk && window.event && window.event.target && window.event.target.tagName === 'INPUT') {
-        chk = window.event.target;
-    }
-    let isChecked = chk ? chk.checked : (window.event && window.event.target && window.event.target.checked);
-    if (typeof isChecked === 'undefined') isChecked = false;
-
-    const labelText = chk && chk.parentElement ? chk.parentElement.innerText.trim() : widgetId;
-    const lowerWidgetId = String(widgetId).toLowerCase();
-
-    if (
-        lowerWidgetId.includes('filter') ||
-        labelText.includes('매출 기간 검색') ||
-        labelText.includes('기간 매출') ||
-        (labelText.includes('기간') && labelText.includes('검색'))
-    ) {
-        if (typeof window.toggleSalesSearchPopup === 'function') {
-            window.toggleSalesSearchPopup(isChecked);
+        const el = getWidgetElement(widgetId);
+        if (el) {
+            applyDomOpenState(el, false);
         }
-        const filterW = document.getElementById('filterWidget');
-        if (filterW) filterW.style.setProperty('display', 'none', 'important');
-        return;
+        return true;
     }
 
-    if (
-        lowerWidgetId.includes('saleswidget') ||
-        lowerWidgetId.includes('salespanel') ||
-        lowerWidgetId.includes('left') ||
-        labelText.includes('구독') ||
-        (labelText.includes('매출') && !labelText.includes('검색'))
-    ) {
-        window.sidebarForceHiddenBySettings = !isChecked;
-
-        const salesW = document.getElementById('salesWidget');
-        const allLeftElements = document.querySelectorAll('#salesWidget, aside, .left-panel, #left-sidebar, .sidebar, .panel-left');
-        const perfW = document.getElementById('perfWidget');
-
-        let forceStyle = document.getElementById('force-hide-sidebar-css');
-        if (!forceStyle) {
-            forceStyle = document.createElement('style');
-            forceStyle.id = 'force-hide-sidebar-css';
-            document.head.appendChild(forceStyle);
-        }
-
-        if (isChecked) {
-            allLeftElements.forEach(el => {
-                el.removeAttribute('data-settings-hidden');
-                el.style.setProperty('display', 'flex', 'important');
-                el.style.removeProperty('visibility');
-                el.style.removeProperty('opacity');
-            });
-            forceStyle.innerHTML = '';
-
-            if (perfW) {
-                const isSlidClosed = salesW && salesW.classList.contains('closed');
-                perfW.style.setProperty('left', isSlidClosed ? '0px' : '330px', 'important');
-            }
-        } else {
-            allLeftElements.forEach(el => {
-                el.setAttribute('data-settings-hidden', 'true');
-                el.style.setProperty('display', 'none', 'important');
-            });
-
-            forceStyle.innerHTML = `
-                #salesWidget, aside, .left-panel, #left-sidebar, .sidebar, .panel-left, [data-settings-hidden="true"] { 
-                    display: none !important; 
-                    width: 0 !important; 
-                    min-width: 0 !important; 
-                    max-width: 0 !important;
-                    height: 0 !important; 
-                    margin: 0 !important; 
-                    padding: 0 !important; 
-                    opacity: 0 !important; 
-                    pointer-events: none !important; 
-                    visibility: hidden !important;
-                }
-            `;
-
-            if (perfW) {
-                perfW.style.setProperty('left', '0px', 'important');
-            }
-        }
-
-        setTimeout(() => {
-            if (typeof window.centerRootNode === 'function') window.centerRootNode();
-        }, 100);
-        return;
+    /**
+     * 위젯 토글 (forceState가 boolean이면 그 상태로 고정, 없으면 현재 상태 반전)
+     */
+    function toggleWidget(widgetId, forceState, options = {}) {
+        if (!widgetId) return false;
+        const nextOpen = typeof forceState === 'boolean' ? forceState : !isWidgetOpen(widgetId);
+        return nextOpen ? openWidget(widgetId, options) : closeWidget(widgetId);
     }
 
-    if (lowerWidgetId.includes('perf') || labelText.includes('수당') || labelText.includes('실적')) {
-        let perfW = document.getElementById('perfWidget') || document.querySelector('.perf-widget');
-        if (perfW) {
-            if (isChecked) perfW.style.setProperty('display', 'flex', 'important');
-            else perfW.style.setProperty('display', 'none', 'important');
-        }
-        return;
-    }
+    // 기존 전역 함수명 유지 (재정의 대신 위임)
+    window.openWidgetGlobal = openWidget;
+    window.closeWidgetGlobal = closeWidget;
+    window.toggleWidgetGlobal = toggleWidget;
+    window.isWidgetOpenGlobal = isWidgetOpen;
 
-    let widget = document.getElementById(widgetId) || document.querySelector(`.${widgetId}`);
-    if (widget) {
-        if (isChecked) {
-            if (typeof window.restoreSingleWidget === 'function') window.restoreSingleWidget(widget);
-            widget.style.setProperty('display', 'block', 'important');
-            widget.style.setProperty('z-index', '99999', 'important');
-        } else {
-            widget.style.setProperty('display', 'none', 'important');
-        }
-    }
-};
+    window.__BS_WIDGET_CONTROLLER__ = {
+        open: openWidget,
+        close: closeWidget,
+        toggle: toggleWidget,
+        isOpen: isWidgetOpen
+    };
+})();
 
 // ============================================================================
 // [06] 입력 포맷 유틸리티 (MMDD -> YYYY-MM-DD 변환, VK/VJ 자동부여, 매출일 자동 검색)
@@ -6213,200 +6149,140 @@ else initApp();
 // ============================================================================
 // [31] ❓ 상단 헤더 우측 [⚙️] ➔ [VJ] ➔ [?] 흔들림 제로(0%) 1줄 고정 & 보상플랜 요약표
 // ============================================================================
-(function initCompensationPlanHelpAndStableRowV31() {
-    window.openCompensationPlanPopup = function() {
-        const win = window.open('', 'COMP_PLAN_HELP', 'width=1120,height=860,resizable=yes,scrollbars=yes');
-        if (!win) return;
-        const html = [
-            '<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>Compensation Plan (マーケティングプラン要約)</title>',
-            '<style>',
-            '*{box-sizing:border-box}',
-            'body{margin:0;padding:22px 24px 28px;background:#fff;color:#1e293b;font-family:"Pretendard",Meiryo,-apple-system,sans-serif}',
-            '.cp-header{text-align:center;margin-bottom:16px}',
-            '.cp-title{display:inline-block;font-family:Georgia,serif;font-size:26px;font-weight:700;color:#1e3a8a;border-bottom:2.5px solid #2563eb;padding-bottom:4px;margin:0 0 6px 0}',
-            '.cp-subtitle{font-size:14px;font-weight:700;color:#334155;margin:0}',
-            'table{width:100%;border-collapse:collapse;border:1.5px solid #94a3b8;font-size:12px}',
-            'th{background:#8e9aaf;color:#0f172a;font-weight:700;padding:7px 6px;border:1px solid #cbd5e1}',
-            'td{border:1px solid #e2e8f0;padding:7px 6px;text-align:center}',
-            'td.col-title{font-weight:800;width:90px}',
-            'td.col-pv{text-align:left;width:220px}',
-            'td.col-fp{text-align:left;width:250px;line-height:1.5}',
-            '.promo-wrap{margin-top:24px;padding-top:18px;border-top:2px solid #e2e8f0}',
-            '.promo-section{margin-bottom:18px}',
-            '.promo-section:last-child{margin-bottom:0}',
-            '.promo-sec-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}',
-            '.promo-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:800;color:#fff}',
-            '.promo-badge.upgrade{background:#1d4ed8}',
-            '.promo-badge.maint{background:#047857}',
-            '.promo-sec-title{font-size:14px;font-weight:800;color:#0f172a}',
-            '.promo-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}',
-            '.promo-card{background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 2px 6px rgba(15,23,42,0.06)}',
-            '.promo-card-top{display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border-bottom:1px solid #e2e8f0}',
-            '.promo-card.upgrade .promo-card-top{background:#eff6ff}',
-            '.promo-card.maint .promo-card-top{background:#ecfdf5}',
-            '.promo-rank{font-size:13.5px;font-weight:800;letter-spacing:0.3px}',
-            '.promo-card.upgrade .promo-rank{color:#1e40af}',
-            '.promo-card.maint .promo-rank{color:#065f46}',
-            '.promo-tag{font-size:10.5px;font-weight:700;color:#64748b}',
-            '.promo-items{padding:10px 12px;flex:1;display:flex;flex-direction:column;gap:6px}',
-            '.promo-item{display:flex;align-items:center;justify-content:space-between;font-size:12px;padding-bottom:5px;border-bottom:1px dashed #e2e8f0}',
-            '.promo-item:last-child{border-bottom:none;padding-bottom:0}',
-            '.promo-item-left{display:flex;align-items:center;gap:6px}',
-            '.promo-item-name{font-weight:700;color:#1e293b}',
-            '.promo-item-qty{font-size:10.5px;font-weight:700;color:#475569;background:#e2e8f0;padding:1px 6px;border-radius:4px}',
-            '.promo-item-price{font-family:monospace;font-weight:600;color:#475569}',
-            '.promo-card-foot{display:flex;align-items:center;justify-content:space-between;padding:9px 12px;background:#fff;border-top:1.5px solid #e2e8f0}',
-            '.promo-total-label{font-size:11px;font-weight:700;color:#64748b}',
-            '.promo-total-val{font-size:14px;font-weight:800;font-family:monospace;color:#0f172a}',
-            '.promo-card.upgrade .promo-total-val{color:#1d4ed8}',
-            '.promo-card.maint .promo-total-val{color:#047857}',
-            '</style></head><body>',
-            '<div class="cp-header"><h1 class="cp-title">Compensation Plan</h1><p class="cp-subtitle">マーケティングプラン要約</p></div>',
-            '<table><thead><tr><th rowspan="3">タイトル</th><th rowspan="3">タイトル獲得PV<br>(無限累積)</th><th rowspan="3">購読基準CV</th><th colspan="10">手当支給基準CV</th></tr>',
-            '<tr><th rowspan="2">紹介手当</th><th rowspan="2">支援手当</th><th colspan="5">紹介マッチング手当</th><th rowspan="2">維持ボリュームCV</th><th rowspan="2">タイトル維持手当</th><th rowspan="2">ファストパワー手当</th></tr>',
-            '<tr><th>1代</th><th>2代</th><th>3代</th><th>4代</th><th>5代</th></tr></thead><tbody>',
-            '<tr><td class="col-title">Customer</td><td>-</td><td rowspan="4">なし</td><td>0%</td><td>0%</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td>',
-            '<td rowspan="11" class="col-fp"><b>▷ プラン1</b>: 左側レッグに2名紹介 → 10万ウォン<br><br><b>▷ プラン2</b>: 左側直接紹介2名が各2名紹介 → 20万ウォン<br><br><b>▷ プラン3</b>: 右側直接紹介2名が各2名紹介 → 30万ウォン<br><br>(毎月最大60万ウォン)</td></tr>',
-            '<tr><td class="col-title">Guest</td><td class="col-pv">会員登録時</td><td>0%</td><td>0%</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td rowspan="2">なし</td><td rowspan="2">-</td></tr>',
-            '<tr><td class="col-title">Member</td><td class="col-pv">1PV以上〜70万PV未満</td><td rowspan="9">12%</td><td rowspan="7">12%</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td></tr>',
-            '<tr><td class="col-title">Mania</td><td class="col-pv">70万PV以上</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td></tr>',
-            '<tr><td class="col-title">Director</td><td class="col-pv">小実績210万PV / 直接MA 70万:MA 70万</td><td rowspan="2">1万 CV</td><td>10%</td><td>-</td><td>-</td><td>-</td><td>-</td><td>210万 CV</td><td>15万ウォン</td></tr>',
-            '<tr><td class="col-title">Emerald</td><td class="col-pv">小実績1,400万PV / 直接MA 70万:MA 70万</td><td>10%</td><td>5%</td><td>-</td><td>-</td><td>-</td><td>350万 CV</td><td>30万ウォン</td></tr>',
-            '<tr><td class="col-title">Diamond</td><td class="col-pv">小実績1億PV / 紹介系列DR 1:1</td><td rowspan="3">3万 CV</td><td>10%</td><td>5%</td><td>5%</td><td>-</td><td>-</td><td>1,000万 CV</td><td>75万ウォン</td></tr>',
-            '<tr><td class="col-title">Green Diamond</td><td class="col-pv">小実績3億PV / EM 1:1 & DM 2期維持</td><td>10%</td><td>5%</td><td>5%</td><td>2%</td><td>-</td><td>1,900万 CV</td><td>140万ウォン</td></tr>',
-            '<tr><td class="col-title">Blue Diamond</td><td class="col-pv">小実績10億PV / DM 1:1 & GDM 2期維持</td><td>10%</td><td>5%</td><td>5%</td><td>3%</td><td>-</td><td>3,400万 CV</td><td>230万ウォン</td></tr>',
-            '<tr><td class="col-title">Red Diamond</td><td class="col-pv">小実績30億PV / GDM 1:1 & BDM 2期維持</td><td rowspan="2">7万 CV</td><td rowspan="2">10%</td><td>10%</td><td>5%</td><td>5%</td><td>3%</td><td>2%</td><td>6,500万 CV</td><td>400万ウォン</td></tr>',
-            '<tr><td class="col-title">Crown</td><td class="col-pv">小実績100億PV / BDM 1:1</td><td>10%</td><td>5%</td><td>5%</td><td>3%</td><td>3%</td><td>13,500万 CV</td><td>600万ウォン</td></tr>',
-            '</tbody></table>',
+(() => {
+    'use strict';
 
-            '<div class="promo-wrap">',
-            '  <div class="promo-section">',
-            '    <div class="promo-sec-head"><span class="promo-badge upgrade">승급</span><span class="promo-sec-title">직급 승급 프로모션</span></div>',
-            '    <div class="promo-grid">',
-            '      <div class="promo-card upgrade">',
-            '        <div class="promo-card-top"><span class="promo-rank">DIRECTOR</span><span class="promo-tag">승급 프로모션</span></div>',
-            '        <div class="promo-items">',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">앰플</span><span class="promo-item-qty">1BOX</span></div><span class="promo-item-price">220,000원</span></div>',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">미스트</span><span class="promo-item-qty">1EA</span></div><span class="promo-item-price">36,300원</span></div>',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">세럼</span><span class="promo-item-qty">1EA</span></div><span class="promo-item-price">38,500원</span></div>',
-            '        </div>',
-            '        <div class="promo-card-foot"><span class="promo-total-label">회원가 합계</span><span class="promo-total-val">294,800원</span></div>',
-            '      </div>',
-            '      <div class="promo-card upgrade">',
-            '        <div class="promo-card-top"><span class="promo-rank">EMERALD</span><span class="promo-tag">승급 프로모션</span></div>',
-            '        <div class="promo-items">',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">스칼피아앰플</span><span class="promo-item-qty">2BOX</span></div><span class="promo-item-price">143,000원</span></div>',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">크로마디바이스</span><span class="promo-item-qty">1EA</span></div><span class="promo-item-price">275,000원</span></div>',
-            '        </div>',
-            '        <div class="promo-card-foot"><span class="promo-total-label">회원가 합계</span><span class="promo-total-val">561,000원</span></div>',
-            '      </div>',
-            '      <div class="promo-card upgrade">',
-            '        <div class="promo-card-top"><span class="promo-rank">DIAMOND</span><span class="promo-tag">승급 프로모션</span></div>',
-            '        <div class="promo-items">',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">궁애</span><span class="promo-item-qty">4BOX</span></div><span class="promo-item-price">242,000원</span></div>',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">컨피던스오일</span><span class="promo-item-qty">2EA</span></div><span class="promo-item-price">121,000원</span></div>',
-            '        </div>',
-            '        <div class="promo-card-foot"><span class="promo-total-label">회원가 합계</span><span class="promo-total-val">1,210,000원</span></div>',
-            '      </div>',
-            '    </div>',
-            '  </div>',
-            '  <div class="promo-section">',
-            '    <div class="promo-sec-head"><span class="promo-badge maint">품위유지</span><span class="promo-sec-title">직급 품위유지 프로모션</span></div>',
-            '    <div class="promo-grid">',
-            '      <div class="promo-card maint">',
-            '        <div class="promo-card-top"><span class="promo-rank">DIRECTOR</span><span class="promo-tag">품위유지 프로모션</span></div>',
-            '        <div class="promo-items">',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">앰플(20%)</span><span class="promo-item-qty">1BOX</span></div><span class="promo-item-price">220,000원</span></div>',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">미스트</span><span class="promo-item-qty">1EA</span></div><span class="promo-item-price">36,300원</span></div>',
-            '        </div>',
-            '        <div class="promo-card-foot"><span class="promo-total-label">회원가 합계</span><span class="promo-total-val">256,300원</span></div>',
-            '      </div>',
-            '      <div class="promo-card maint">',
-            '        <div class="promo-card-top"><span class="promo-rank">EMERALD</span><span class="promo-tag">품위유지 프로모션</span></div>',
-            '        <div class="promo-items">',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">프리미엄앰플</span><span class="promo-item-qty">1BOX</span></div><span class="promo-item-price">396,000원</span></div>',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">스칼피아앰플</span><span class="promo-item-qty">1BOX</span></div><span class="promo-item-price">143,000원</span></div>',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">미스트</span><span class="promo-item-qty">1EA</span></div><span class="promo-item-price">36,300원</span></div>',
-            '        </div>',
-            '        <div class="promo-card-foot"><span class="promo-total-label">회원가 합계</span><span class="promo-total-val">575,300원</span></div>',
-            '      </div>',
-            '      <div class="promo-card maint">',
-            '        <div class="promo-card-top"><span class="promo-rank">DIAMOND</span><span class="promo-tag">품위유지 프로모션</span></div>',
-            '        <div class="promo-items">',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">프리미엄앰플</span><span class="promo-item-qty">2BOX</span></div><span class="promo-item-price">396,000원</span></div>',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">스칼피아앰플</span><span class="promo-item-qty">1BOX</span></div><span class="promo-item-price">143,000원</span></div>',
-            '          <div class="promo-item"><div class="promo-item-left"><span class="promo-item-name">미스트</span><span class="promo-item-qty">1EA</span></div><span class="promo-item-price">36,300원</span></div>',
-            '        </div>',
-            '        <div class="promo-card-foot"><span class="promo-total-label">회원가 합계</span><span class="promo-total-val">971,300원</span></div>',
-            '      </div>',
-            '    </div>',
-            '  </div>',
-            '</div>',
-            '</body></html>'
-        ].join('');
-        win.document.open();
-        win.document.write(html);
-        win.document.close();
-    };
+    const GROUP_ID = 'bs-header-inline-btn-group';
+    const VJ_BTN_ID = 'bsVjCanvasToggleBtn';
+    const HELP_BTN_ID = 'bs-comp-plan-help-btn-v32';
+
+    function findGearButton() {
+        return (
+            document.querySelector('[data-bs-gear-btn="true"]') ||
+            document.querySelector('button[aria-label*="설정"], button[title*="설정"]') ||
+            Array.from(document.querySelectorAll('header button, nav button, .header button, .top-bar button')).find((btn) => {
+                if (btn.id === VJ_BTN_ID || btn.id === HELP_BTN_ID) return false;
+                const txt = (btn.textContent || '').trim();
+                return txt.includes('⚙') || txt.includes('설정');
+            }) ||
+            null
+        );
+    }
+
+    function createVjButton() {
+        const btn = document.createElement('button');
+        btn.id = VJ_BTN_ID;
+        btn.type = 'button';
+        btn.textContent = 'VJ';
+        btn.title = 'VJ 캔버스 모드 전환';
+        btn.style.cssText =
+            'position:static !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; height:28px !important; padding:0 8px !important; border-radius:6px !important; border:1px solid #475569 !important; background:#1e293b !important; color:#e5e7eb !important; font-size:12px !important; font-weight:700 !important; cursor:pointer !important; flex-shrink:0 !important; white-space:nowrap !important;';
+
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof window.toggleVjCanvasMode === 'function') {
+                window.toggleVjCanvasMode(e);
+            }
+            if (typeof window.updateVjSwitchUI === 'function') {
+                window.updateVjSwitchUI();
+            }
+        });
+
+        return btn;
+    }
+
+    function createHelpButton() {
+        const btn = document.createElement('button');
+        btn.id = HELP_BTN_ID;
+        btn.type = 'button';
+        btn.textContent = '?';
+        btn.title = '보상플랜 요약표 보기';
+        btn.style.cssText =
+            'position:static !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; width:28px !important; min-width:28px !important; height:28px !important; border-radius:6px !important; border:1px solid #475569 !important; background:#1e293b !important; color:#e5e7eb !important; font-size:13px !important; font-weight:800 !important; cursor:pointer !important; flex-shrink:0 !important; white-space:nowrap !important;';
+
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof window.openCompensationPlanPopup === 'function') {
+                window.openCompensationPlanPopup();
+            }
+        });
+
+        return btn;
+    }
 
     function mountStableSingleRowButtons() {
-        const headerEl = document.querySelector('header, .header, .top-bar, .top-header-bar');
-        if (!headerEl) return;
+        const gearBtn = findGearButton();
+        if (!gearBtn || !gearBtn.parentNode) return;
 
-        const gearBtn = headerEl.querySelector('[onclick*="toggleSettingsMenu"], .icon-settings, [title*="설정"]');
-        if (!gearBtn) return;
+        let inlineGroup = document.getElementById(GROUP_ID);
+        const vjBtnExist = document.getElementById(VJ_BTN_ID);
+        const helpBtnExist = document.getElementById(HELP_BTN_ID);
 
-        let inlineGroup = document.getElementById('bs-header-inline-btn-group');
-        const vjBtnExist = document.getElementById('bsVjCanvasToggleBtn');
-        const helpBtnExist = document.getElementById('bs-comp-plan-help-btn-v32');
-
-        if (inlineGroup && vjBtnExist && helpBtnExist && inlineGroup.contains(gearBtn) && inlineGroup.contains(vjBtnExist) && inlineGroup.contains(helpBtnExist)) {
-            if (typeof window.updateVjSwitchUI === 'function') window.updateVjSwitchUI();
+        // 1) 이미 한 줄 그룹 안에 세 버튼이 모두 정상 배치되어 있으면 상태만 갱신하고 종료
+        if (
+            inlineGroup &&
+            vjBtnExist &&
+            helpBtnExist &&
+            inlineGroup.contains(gearBtn) &&
+            inlineGroup.contains(vjBtnExist) &&
+            inlineGroup.contains(helpBtnExist)
+        ) {
+            if (typeof window.updateVjSwitchUI === 'function') {
+                window.updateVjSwitchUI();
+            }
             return;
         }
 
-        let vjBtn = vjBtnExist;
-        if (!vjBtn) {
-            vjBtn = document.createElement('button');
-            vjBtn.id = 'bsVjCanvasToggleBtn';
-            vjBtn.type = 'button';
-            vjBtn.onclick = window.toggleVjCanvasMode;
-        }
-
-        let helpBtn = helpBtnExist;
-        if (!helpBtn) {
-            helpBtn = document.createElement('button');
-            helpBtn.id = 'bs-comp-plan-help-btn-v32';
-            helpBtn.type = 'button';
-            helpBtn.title = '보상플랜 요약표 (Compensation Plan)';
-            helpBtn.innerText = '?';
-            helpBtn.style.cssText = 'position:static !important; width:28px !important; height:28px !important; min-width:28px !important; max-width:28px !important; border-radius:6px !important; background:#1e293b !important; border:1px solid #475569 !important; color:#cbd5e1 !important; font-size:13.5px !important; font-weight:800 !important; cursor:pointer !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; padding:0 !important; margin:0 !important; flex-shrink:0 !important; box-sizing:border-box !important;';
-            helpBtn.onclick = function(e) {
-                e.preventDefault();
-                e.stopPropagation();
-                window.openCompensationPlanPopup();
-            };
-        }
-
+        // 2) 그룹 컨테이너가 없으면 톱니바퀴 버튼 위치 앞에 생성
         if (!inlineGroup) {
             inlineGroup = document.createElement('div');
-            inlineGroup.id = 'bs-header-inline-btn-group';
-            inlineGroup.style.cssText = 'display:inline-flex !important; flex-direction:row !important; flex-wrap:nowrap !important; align-items:center !important; gap:5px !important; margin:0 4px !important; padding:0 !important; flex-shrink:0 !important; vertical-align:middle !important;';
-            if (gearBtn.parentElement) {
-                gearBtn.parentElement.insertBefore(inlineGroup, gearBtn);
-            }
+            inlineGroup.id = GROUP_ID;
+            inlineGroup.style.cssText =
+                'display:inline-flex !important; align-items:center !important; gap:6px !important; flex-wrap:nowrap !important; white-space:nowrap !important; flex-shrink:0 !important; margin-left:6px !important; vertical-align:middle !important;';
+            gearBtn.parentNode.insertBefore(inlineGroup, gearBtn);
         }
 
-        inlineGroup.appendChild(gearBtn);
-        inlineGroup.appendChild(vjBtn);
-        inlineGroup.appendChild(helpBtn);
+        // 3) [⚙️] -> [VJ] -> [?] 순서대로 그룹 안에 배치(중복 생성 없이 기존 요소 이동)
+        if (!inlineGroup.contains(gearBtn)) {
+            inlineGroup.appendChild(gearBtn);
+        }
 
-        if (typeof window.updateVjSwitchUI === 'function') window.updateVjSwitchUI();
+        const vjBtn = vjBtnExist || createVjButton();
+        if (!inlineGroup.contains(vjBtn)) {
+            inlineGroup.appendChild(vjBtn);
+        }
+
+        const helpBtn = helpBtnExist || createHelpButton();
+        if (!inlineGroup.contains(helpBtn)) {
+            inlineGroup.appendChild(helpBtn);
+        }
+
+        // 4) VJ 스위치 UI 상태 동기화
+        if (typeof window.updateVjSwitchUI === 'function') {
+            window.updateVjSwitchUI();
+        }
     }
 
-    setTimeout(mountStableSingleRowButtons, 50);
-    setTimeout(mountStableSingleRowButtons, 300);
-    setInterval(mountStableSingleRowButtons, 800);
+    window.mountStableSingleRowButtons = mountStableSingleRowButtons;
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => setTimeout(mountStableSingleRowButtons, 150), { once: true });
+    } else {
+        setTimeout(mountStableSingleRowButtons, 150);
+    }
+
+    // 앞서 만든 오케스트레이터가 있으면 등록, 없으면 1회/지연 실행
+    if (window.__BS_PATCH_ORCHESTRATOR__ && typeof window.__BS_PATCH_ORCHESTRATOR__.register === 'function') {
+        window.__BS_PATCH_ORCHESTRATOR__.register({
+            id: 'header-inline-buttons-v32',
+            priority: 30,
+            apply: mountStableSingleRowButtons
+        });
+    } else {
+        setTimeout(mountStableSingleRowButtons, 600);
+    }
 })();
 
 // ============================================================================
@@ -6935,7 +6811,6 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
         } else if (myPV >= 70000) {
             achievedRank = (rawDbRank === 'GUEST' ? 'MEMBER' : (rawDbRank === 'MEMBER' ? 'MEMBER' : 'MANIA'));
         } else {
-            // 본인 매출이 7만 PV 미만일 때는 원래 GUEST/MEMBER이면 그대로 유지, 원래 MANIA 이상으로 지정된 경우 MANIA에서 출발
             if (rawDbRank === 'GUEST' ? true : (rawDbRank === 'MEMBER')) {
                 achievedRank = rawDbRank;
             } else {
@@ -6943,7 +6818,6 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
             }
         }
 
-        // 아직 MANIA가 아닌 경우(GUEST 또는 MEMBER) 산하 실적 승급(DIRECTOR 이상) 대상이 아니므로 즉시 반환
         if (achievedRank === 'GUEST' ? true : (achievedRank === 'MEMBER')) {
             return achievedRank;
         }
@@ -6954,7 +6828,7 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
         const r4B = (recent4BPV !== undefined && recent4BPV !== null) ? recent4BPV : 0;
         const recent4MinorLegPV = Math.min(r4A, r4B);
 
-        const dbRanks = (Array.isArray(window.dbRanksSorted) && window.dbRanksSorted.length > 0)
+        const rawDbRanks = (Array.isArray(window.dbRanksSorted) && window.dbRanksSorted.length > 0)
             ? window.dbRanksSorted
             : [
                 { rank_id: 4, rank_level: 4, rank_name: 'DIRECTOR', period_type: 'RECENT_4', minor_leg_pv: 2100000, required_partner_rank_id: 3, is_direct_sponsor: 1 },
@@ -6962,8 +6836,12 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
                 { rank_id: 6, rank_level: 6, rank_name: 'DIAMOND', period_type: 'UNLIMITED', minor_leg_pv: 100000000, required_partner_rank_id: 4, is_direct_sponsor: 0 }
             ];
 
-        for (let i = 0; i < dbRanks.length; i++) {
-            const rRow = dbRanks[i];
+        const orderedDbRanks = rawDbRanks.slice().sort(function(a, b) {
+            return Number(a.rank_level ? a.rank_level : 0) - Number(b.rank_level ? b.rank_level : 0);
+        });
+
+        for (let i = 0; i < orderedDbRanks.length; i++) {
+            const rRow = orderedDbRanks[i];
             const rName = String(rRow.rank_name ? rRow.rank_name : '').trim().toUpperCase();
             const reqMinorPv = Number(rRow.minor_leg_pv ? rRow.minor_leg_pv : 0);
             if (reqMinorPv <= 0) continue;
@@ -7009,7 +6887,6 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
             const rawMid = String(s.member_id ? s.member_id : (s.memberId ? s.memberId : (s.id ? s.id : ''))).trim();
             if (!rawMid) return;
 
-            // VJ 모드와 VK 모드 매출이 섞이지 않도록 필터링
             const upperMid = rawMid.toUpperCase();
             if (isVjMode && upperMid.indexOf('VK-') === 0) return;
             if (!isVjMode && upperMid.indexOf('VJ-') === 0) return;
@@ -7112,7 +6989,6 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
             let accSelfPV = 0;
 
             const rawInitRank = String(m.rank ? m.rank : (m.rank_name ? m.rank_name : 'GUEST')).trim().toUpperCase();
-            // 🌟 본인 누적 매출(selfTotalPV)이 700,000 PV 이상이면 초기 직급이 GUEST였더라도 즉시 MANIA 자격 부여!
             let highestRankAchieved = 'GUEST';
             if (selfTotalPV >= 700000) {
                 highestRankAchieved = 'MANIA';
@@ -7144,7 +7020,6 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
                     ? window.getLegPartnerQualificationInfo(treeNode, setA, setB, directRecNormSet, k, teamBonusMap)
                     : null;
 
-                // 해당 기수까지의 본인 누적 PV(accSelfPV) 또는 전체 본인 PV(selfTotalPV)로 승급 판정
                 const effectiveSelfPV = Math.max(accSelfPV, selfTotalPV);
 
                 const evaluatedRank = window.resolveHistoricalRank(
@@ -7196,7 +7071,6 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
 
         saveComputedRankCache(computedRankCache);
 
-        // 🌟 화면에 렌더링된 계보도 카드의 직급 텍스트 및 테두리 스타일(GUEST -> MANIA 등) 즉시 동기화
         const rankNames = ['GUEST', 'MEMBER', 'MANIA', 'DIRECTOR', 'EMERALD', 'DIAMOND', 'GREEN DIAMOND', 'BLUE DIAMOND', 'RED DIAMOND', 'CROWN'];
         const rankCssClasses = ['rank-guest', 'rank-member', 'rank-mania', 'rank-director', 'rank-emerald', 'rank-diamond', 'rank-green-diamond', 'rank-blue-diamond', 'rank-red-diamond', 'rank-crown'];
 
@@ -7208,7 +7082,6 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
             if (!node.rank) return;
             const actualRank = String(node.rank).trim().toUpperCase();
 
-            // 카드 클래스 업데이트 (GUEST 회색 테두리 -> MANIA 컬러 반영)
             const targetClass = 'rank-' + actualRank.toLowerCase().replace(/\s+/g, '-');
             if (!card.classList.contains(targetClass)) {
                 rankCssClasses.forEach(function(cls) { card.classList.remove(cls); });
@@ -7704,11 +7577,14 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
 
         const reqMaintCV = window.getDbRequiredMaintCV(currRank);
         let minorSubTermCV = 0;
-        if (Array.isArray(window.perfData) && window.perfData.length > 0) {
+        const isCurrentSelectedTarget = (normId(targetId) === normId(window.currentSelectedId));
+        if (isCurrentSelectedTarget && Array.isArray(window.perfData) && window.perfData.length > 0) {
             minorSubTermCV = Number(window.perfData[0].matchedCV ? window.perfData[0].matchedCV : 0);
         } else if (window.lastAllMembersTeamBonusMap instanceof Map && window.lastAllMembersTeamBonusMap.has(mNorm)) {
             const pMap = window.lastAllMembersTeamBonusMap.get(mNorm);
-            if (pMap[latestSortKey]) minorSubTermCV = Number(pMap[latestSortKey].matchedCV ? pMap[latestSortKey].matchedCV : 0);
+            if (pMap[latestSortKey]) {
+                minorSubTermCV = Number(pMap[latestSortKey].matchedCV ? pMap[latestSortKey].matchedCV : 0);
+            }
         }
 
         const totalRecognizedMaintCV = minorSubTermCV + selfTermCV;
@@ -18068,4 +17944,647 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
     enhanceBadgeMailModal();
 
     console.log('[Cellvia Sim] Badge Report Mail Period D-3 Option Patch (Specific Removed) Loaded: Version-1.1');
+})();
+// ============================================================================
+// [72] ⚙️ 표시 설정 - 최초매출일/최종매출일 토글 복구 + 최종매출일 기본 선택 [Version-1.1]
+// ============================================================================
+(function initFirstLastSalesToggleFixV1_1() {
+    var TARGET_IDS = ['chk-firstSales', 'chk-lastSales'];
+    var userToggled = false;
+    var defaultApplied = false;
+
+    function triggerDisplayRefresh(input) {
+        try {
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        } catch (e) {}
+
+        var refreshFns = [
+            'updateDisplaySettings',
+            'applyDisplaySettings',
+            'saveDisplaySettings',
+            'renderTree',
+            'drawTree',
+            'renderOrgChart'
+        ];
+        for (var i = 0; i < refreshFns.length; i++) {
+            var fn = window[refreshFns[i]];
+            if (typeof fn === 'function') {
+                try { fn(); } catch (e) {}
+            }
+        }
+    }
+
+    function applyDefaultLastSalesOnly() {
+        if (userToggled) return;
+        var firstChk = document.getElementById('chk-firstSales');
+        var lastChk = document.getElementById('chk-lastSales');
+        if (!firstChk || !lastChk) return;
+
+        var changed = false;
+        if (firstChk.checked !== false) {
+            firstChk.checked = false;
+            changed = true;
+        }
+        if (lastChk.checked !== true) {
+            lastChk.checked = true;
+            changed = true;
+        }
+
+        if (changed || !defaultApplied) {
+            defaultApplied = true;
+            triggerDisplayRefresh(lastChk);
+        }
+    }
+
+    function bindSalesDateCheckboxes() {
+        TARGET_IDS.forEach(function(id) {
+            var input = document.getElementById(id);
+            if (!input || input._bsSalesToggleFixedV11) return;
+            input._bsSalesToggleFixedV11 = true;
+
+            input.disabled = false;
+            input.style.pointerEvents = 'auto';
+            input.style.cursor = 'pointer';
+
+            var label = input.closest('label') || document.querySelector('label[for="' + id + '"]');
+            if (label) {
+                label.style.pointerEvents = 'auto';
+                label.style.cursor = 'pointer';
+                label.addEventListener('click', function(e) {
+                    userToggled = true;
+                    e.stopPropagation();
+                    if (e.target !== input) {
+                        e.preventDefault();
+                        input.checked = !input.checked;
+                        triggerDisplayRefresh(input);
+                    }
+                }, true);
+            }
+
+            input.addEventListener('click', function(e) {
+                userToggled = true;
+                e.stopPropagation();
+                setTimeout(function() {
+                    triggerDisplayRefresh(input);
+                }, 0);
+            }, true);
+        });
+
+        if (!defaultApplied) {
+            applyDefaultLastSalesOnly();
+        }
+    }
+
+    var obs = new MutationObserver(function() {
+        bindSalesDateCheckboxes();
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+    bindSalesDateCheckboxes();
+
+    // 초기 설정 로드 직후 덮어쓰기 방지용 재적용 (사용자가 직접 클릭하기 전까지만)
+    setTimeout(applyDefaultLastSalesOnly, 300);
+    setTimeout(applyDefaultLastSalesOnly, 800);
+
+    console.log('[Cellvia Sim] Display Settings First/Last Sales Toggle + Default LastSales Loaded: Version-1.1');
+})();
+// ============================================================================
+// [73] 🔒 가상모드(최상단 기준 카드) 추가·삭제 후 유지 및 화면 중앙 자동 복구 패치 [Version-1.2]
+// ============================================================================
+(function initVirtualModeSubtreeLockV1_2() {
+    var STORAGE_ROOT_KEY = 'bs_saved_custom_root_id';
+    var isApplying = false;
+    var reapplyTimer = null;
+    var followUpTimer = null;
+
+    function normId(val) {
+        if (!val) return '';
+        return String(val).trim().toLowerCase().replace(/^v[kj]-?0*/, '');
+    }
+
+    function getActiveVirtualRootId() {
+        var id = window.customTopRootId;
+        if (!id) {
+            try {
+                id = localStorage.getItem(STORAGE_ROOT_KEY);
+            } catch (e) {}
+        }
+        return id ? String(id).trim() : '';
+    }
+
+    function findCardElementById(memberId) {
+        if (!memberId) return null;
+        var exact = document.getElementById('card_' + memberId);
+        if (exact) return exact;
+
+        var targetNorm = normId(memberId);
+        var found = null;
+        document.querySelectorAll('.node-card[id^="card_"]').forEach(function(c) {
+            if (!found && normId(c.id.replace(/^card_/, '')) === targetNorm) {
+                found = c;
+            }
+        });
+        return found;
+    }
+
+    function reapplyVirtualIsolation(shouldRecenter) {
+        if (isApplying) return;
+        var rootId = getActiveVirtualRootId();
+        if (!rootId) return;
+        if (typeof window.isolateSubtreeInDOM !== 'function') return;
+
+        isApplying = true;
+        try {
+            window.customTopRootId = rootId;
+            var ok = window.isolateSubtreeInDOM(rootId);
+            if (ok) {
+                if (typeof window.updateHeaderLineCount === 'function') {
+                    window.updateHeaderLineCount(rootId);
+                }
+                if (typeof window.updateVirtualModeBtnState === 'function') {
+                    window.updateVirtualModeBtnState();
+                }
+
+                // 삭제/추가로 DOM 크기가 변한 뒤 화면 밖으로 밀리지 않도록 기준 카드 중앙 재정렬
+                if (shouldRecenter && typeof window.centerSpecificCardAsRoot === 'function') {
+                    var targetCardEl = findCardElementById(rootId);
+                    if (targetCardEl) {
+                        window.centerSpecificCardAsRoot(targetCardEl);
+                    }
+                }
+            }
+        } catch (e) {
+            console.warn('[Cellvia Sim] Virtual mode reapply warning:', e);
+        } finally {
+            isApplying = false;
+        }
+    }
+
+    function scheduleReapply() {
+        if (!getActiveVirtualRootId()) return;
+        clearTimeout(reapplyTimer);
+        clearTimeout(followUpTimer);
+        reapplyTimer = setTimeout(function() { reapplyVirtualIsolation(true); }, 40);
+        followUpTimer = setTimeout(function() { reapplyVirtualIsolation(true); }, 260);
+    }
+
+    // 1) 계보도 재렌더링 함수(renderTree 등) 실행 후 가상모드 + 중앙 정렬 자동 복원
+    function hookTreeRenderFunctions() {
+        ['renderTree', 'drawTree', 'renderOrgChart'].forEach(function(fnName) {
+            var orig = window[fnName];
+            if (typeof orig !== 'function' || orig._bsVirtualPersistV73_12) return;
+
+            var wrapped = function() {
+                var result = orig.apply(this, arguments);
+                if (getActiveVirtualRootId()) {
+                    reapplyVirtualIsolation(true);
+                    scheduleReapply();
+                }
+                return result;
+            };
+            wrapped._bsVirtualPersistV73_12 = true;
+            window[fnName] = wrapped;
+        });
+    }
+
+    // 2) #tree-root 내부 DOM이 카드 추가·삭제로 변경될 때 자동 복원
+    function attachTreeRootObserver() {
+        var treeRoot = document.getElementById('tree-root') || document.querySelector('.tree');
+        if (!treeRoot || treeRoot._bsVirtualObsAttachedV73_12) return;
+        treeRoot._bsVirtualObsAttachedV73_12 = true;
+
+        var observer = new MutationObserver(function(mutations) {
+            if (isApplying || !getActiveVirtualRootId()) return;
+            for (var i = 0; i < mutations.length; i++) {
+                if (mutations[i].type === 'childList' && (mutations[i].addedNodes.length > 0 || mutations[i].removedNodes.length > 0)) {
+                    scheduleReapply();
+                    break;
+                }
+            }
+        });
+        observer.observe(treeRoot, { childList: true, subtree: true });
+    }
+
+    hookTreeRenderFunctions();
+    attachTreeRootObserver();
+
+    setInterval(function() {
+        hookTreeRenderFunctions();
+        attachTreeRootObserver();
+    }, 500);
+
+    console.log('[Cellvia Sim] Virtual Mode Subtree Persistence + Auto-Center Loaded: Version-1.2');
+})();
+// ============================================================================
+// [74] ⚠️ 디렉터 이상 당기 수당 발생 + 당기 매출 없음 우측 상단 요약 버튼 · 바로가기 · 메일 포함 [Version-1.9]
+// ============================================================================
+(function initDirectorBonusNoSalesAlertV1_9() {
+    if (window._bsDirectorBonusNoSalesV74_19) return;
+    window._bsDirectorBonusNoSalesV74_19 = true;
+
+    var LOWER_RANKS = ['GUEST', 'MEMBER', 'MANIA', 'NONE', 'GENERAL', '일반', '게스트', '멤버', '매니아', '비회원', ''];
+    var cachedTargets = [];
+    var lastScannedTermKey = '';
+    var isScanning = false;
+    var scanApiCache = {};
+
+    function normId(val) {
+        if (!val) return '';
+        return String(val).trim().toLowerCase().replace(/^v[kj]-?0*/, '');
+    }
+
+    function isDirectorOrAbove(rankVal) {
+        var r = String(rankVal || '').trim().toUpperCase();
+        if (!r || LOWER_RANKS.indexOf(r) !== -1) return false;
+        return /DIRECTOR|디렉터|SAPPHIRE|사파이어|RUBY|루비|EMERALD|에메랄드|DIAMOND|다이아|CROWN|크라운|ROYAL|로얄|MASTER|마스터|EXECUTIVE|PRESIDENT|AMBASSADOR/.test(r);
+    }
+
+    function getCurrentTermRange() {
+        var dateInputs = Array.from(document.querySelectorAll('input[type="date"], input[type="text"]')).filter(function(inp) {
+            return /^\d{4}-\d{2}-\d{2}$/.test(String(inp.value || '').trim());
+        });
+        if (dateInputs.length >= 2) {
+            var d1 = String(dateInputs[0].value).trim();
+            var d2 = String(dateInputs[1].value).trim();
+            return d1 <= d2 ? { start: d1, end: d2 } : { start: d2, end: d1 };
+        }
+        var now = new Date();
+        var y = now.getFullYear();
+        var m = String(now.getMonth() + 1).padStart(2, '0');
+        var lastDay = new Date(y, now.getMonth() + 1, 0).getDate();
+        return now.getDate() <= 15
+            ? { start: y + '-' + m + '-01', end: y + '-' + m + '-15' }
+            : { start: y + '-' + m + '-16', end: y + '-' + m + '-' + String(lastDay).padStart(2, '0') };
+    }
+
+    // 스캔 중 중복 API 호출(sales, matching-overrides)을 1회만 실행하도록 캐시 키 정규화
+    function getCacheableScanUrlKey(url) {
+        var s = String(url || '');
+        if (!/\/(sales|matching-overrides)(\?|$)/i.test(s)) return '';
+        return s.replace(/([?&])_t=\d+/g, '$1').replace(/[?&]+$/, '');
+    }
+
+    // XHR 캐시 훅 (스캔 중에만 동작)
+    if (window.XMLHttpRequest && !window._bsDirectorScanXhrV74_19) {
+        window._bsDirectorScanXhrV74_19 = true;
+        var origOpen = XMLHttpRequest.prototype.open;
+        var origSend = XMLHttpRequest.prototype.send;
+
+        XMLHttpRequest.prototype.open = function(method, url) {
+            this._bsMethodV74 = String(method || 'GET').toUpperCase();
+            this._bsUrlV74 = String(url || '');
+            return origOpen.apply(this, arguments);
+        };
+
+        XMLHttpRequest.prototype.send = function() {
+            var xhr = this;
+            if (isScanning && xhr._bsMethodV74 === 'GET') {
+                var key = getCacheableScanUrlKey(xhr._bsUrlV74);
+                if (key) {
+                    if (scanApiCache[key]) {
+                        var hit = scanApiCache[key];
+                        setTimeout(function() {
+                            try {
+                                Object.defineProperty(xhr, 'readyState', { value: 4, configurable: true });
+                                Object.defineProperty(xhr, 'status', { value: hit.status, configurable: true });
+                                Object.defineProperty(xhr, 'responseText', { value: hit.text, configurable: true });
+                                Object.defineProperty(xhr, 'response', { value: hit.text, configurable: true });
+                            } catch (e) {}
+                            if (typeof xhr.onreadystatechange === 'function') xhr.onreadystatechange();
+                            if (typeof xhr.onload === 'function') xhr.onload();
+                            xhr.dispatchEvent(new Event('readystatechange'));
+                            xhr.dispatchEvent(new Event('load'));
+                        }, 0);
+                        return;
+                    }
+                    xhr.addEventListener('load', function() {
+                        if (isScanning && xhr.status >= 200 && xhr.status < 300) {
+                            scanApiCache[key] = { status: xhr.status, text: xhr.responseText };
+                        }
+                    });
+                }
+            }
+            return origSend.apply(this, arguments);
+        };
+    }
+
+    function buildCurrentTermSalesSet(term) {
+        var set = {};
+        var salesPools = [window.allSalesData, window.integrated_sales_history, window.simSales, window.currentSalesData];
+        for (var i = 0; i < salesPools.length; i++) {
+            var arr = salesPools[i];
+            if (!Array.isArray(arr) || arr.length === 0) continue;
+            for (var j = 0; j < arr.length; j++) {
+                var s = arr[j];
+                if (!s) continue;
+                var sDate = String(s.transaction_date || s.sales_date || s.date || s.salesDate || s.order_date || s.created_at || '').slice(0, 10);
+                if (sDate >= term.start && sDate <= term.end) {
+                    var cv = Number(s.cv || 0);
+                    var pv = Number(s.pv || 0);
+                    var amt = Number(s.amount || s.price || 0);
+                    if (cv > 0 || pv > 0 || amt > 0) {
+                        var sId = s.member_id || s.memberId || s.id;
+                        if (sId) set[normId(sId)] = true;
+                    }
+                }
+            }
+            return set;
+        }
+        return set;
+    }
+
+    function extractBonusAmount(obj, term) {
+        if (obj == null) return 0;
+        if (typeof obj === 'number') return isNaN(obj) ? 0 : obj;
+
+        if (Array.isArray(obj)) {
+            var sum = 0;
+            for (var i = 0; i < obj.length; i++) {
+                var row = obj[i];
+                if (!row || typeof row !== 'object') continue;
+                var rowStart = String(row.startDate || row.start_date || row.start || row.periodStart || '').slice(0, 10);
+                var rowEnd = String(row.endDate || row.end_date || row.end || row.periodEnd || '').slice(0, 10);
+                var match = true;
+                if (term && (rowStart || rowEnd)) {
+                    match = (!rowStart || rowStart <= term.end) && (!rowEnd || rowEnd >= term.start);
+                }
+                if (match) sum += extractBonusAmount(row, null);
+            }
+            return sum;
+        }
+
+        if (typeof obj === 'object') {
+            var totalKeys = ['totalBonus', 'total_bonus', 'totalAllowance', 'total', 'sum', 'grandTotal', 'bonusTotal', 'amount'];
+            for (var k = 0; k < totalKeys.length; k++) {
+                var v = Number(obj[totalKeys[k]]);
+                if (!isNaN(v) && v > 0) return v;
+            }
+            var partKeys = [
+                'directBonus', 'direct_bonus', 'recommendBonus', 'teamBonus', 'team_bonus',
+                'matchingBonus', 'matching_bonus', 'maintBonus', 'maintenanceBonus', 'maintenance_bonus',
+                'carBonus', 'car_bonus', 'fastPowerBonus', 'fast_power_bonus'
+            ];
+            var partSum = 0;
+            for (var p = 0; p < partKeys.length; p++) {
+                var pv = Number(obj[partKeys[p]]);
+                if (!isNaN(pv) && pv > 0) partSum += pv;
+            }
+            if (partSum > 0) return partSum;
+
+            var nested = obj.rows || obj.periods || obj.data || obj.summary || obj.list;
+            if (nested) return extractBonusAmount(nested, term);
+        }
+        return 0;
+    }
+
+    function injectNoSalesSummaryCSS() {
+        var st = document.getElementById('bs-director-no-sales-css-v74');
+        if (!st) {
+            st = document.createElement('style');
+            st.id = 'bs-director-no-sales-css-v74';
+            document.head.appendChild(st);
+        }
+        st.textContent = [
+            '#bs-no-sales-summary-btn { position: fixed !important; top: 108px !important; right: 24px !important; z-index: 999970 !important; background: linear-gradient(135deg, #dc2626, #ea580c) !important; color: #fff !important; border: 1px solid #fde047 !important; border-radius: 999px !important; padding: 6px 12px !important; font-size: 12px !important; font-weight: 800 !important; cursor: pointer !important; box-shadow: 0 4px 14px rgba(0,0,0,0.55) !important; display: flex !important; align-items: center !important; gap: 5px !important; }',
+            '#bs-no-sales-summary-pop { position: fixed !important; top: 146px !important; right: 24px !important; z-index: 999975 !important; width: 290px !important; max-height: 320px !important; overflow-y: auto !important; background: #1f2937 !important; border: 1px solid #f59e0b !important; border-radius: 10px !important; padding: 10px !important; color: #fff !important; box-shadow: 0 12px 30px rgba(0,0,0,0.75) !important; }'
+        ].join('\n');
+    }
+
+    function jumpToPartnerCard(memberId) {
+        if (typeof window.panToMemberCard === 'function') {
+            window.panToMemberCard(memberId);
+            return;
+        }
+        var card = document.getElementById('card_' + memberId);
+        if (!card) {
+            var targetNorm = normId(memberId);
+            document.querySelectorAll('.node-card[id^="card_"]').forEach(function(c) {
+                if (!card && normId(c.id.replace(/^card_/, '')) === targetNorm) card = c;
+            });
+        }
+        if (card && typeof window.centerSpecificCardAsRoot === 'function') {
+            window.centerSpecificCardAsRoot(card);
+        }
+    }
+
+    function renderSummaryFloatingButton(targets) {
+        injectNoSalesSummaryCSS();
+
+        // 기존 카드 배지 흔적이 남아 있다면 정리
+        document.querySelectorAll('.bs-no-sales-alert-pill').forEach(function(el) { el.remove(); });
+        document.querySelectorAll('.node-card.bs-director-no-sales-card').forEach(function(el) {
+            el.classList.remove('bs-director-no-sales-card');
+        });
+
+        var oldBtn = document.getElementById('bs-no-sales-summary-btn');
+        var oldPop = document.getElementById('bs-no-sales-summary-pop');
+        if (oldBtn) oldBtn.remove();
+        if (oldPop) oldPop.remove();
+
+        if (!targets || !targets.length) return;
+
+        var btn = document.createElement('button');
+        btn.id = 'bs-no-sales-summary-btn';
+        btn.type = 'button';
+        btn.textContent = '⚠️ 당기매출없음 (' + targets.length + '명)';
+        btn.title = '디렉터 이상 당기 수당 발생 · 당기 매출 없음 파트너 목록 보기';
+
+        btn.onclick = function(e) {
+            e.stopPropagation();
+            var existing = document.getElementById('bs-no-sales-summary-pop');
+            if (existing) {
+                existing.remove();
+                return;
+            }
+            var pop = document.createElement('div');
+            pop.id = 'bs-no-sales-summary-pop';
+            pop.onclick = function(ev) { ev.stopPropagation(); };
+
+            var html = '<div style="font-size:12px;font-weight:800;color:#fbbf24;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">' +
+                '<span>⚠️ 당기 수당 발생 · 매출 없음 (' + targets.length + '명)</span>' +
+                '<button type="button" id="bs-no-sales-pop-close" style="background:none;border:none;color:#9ca3af;cursor:pointer;font-weight:bold;">✕</button>' +
+                '</div>';
+
+            targets.forEach(function(t) {
+                html += '<div data-jump-id="' + t.id + '" style="padding:7px 8px;margin-bottom:5px;background:#111827;border:1px solid #374151;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;font-size:12px;">' +
+                    '<div><strong style="color:#fff;">' + t.name + '</strong> <span style="color:#60a5fa;font-size:11px;">' + t.id + '</span><br><span style="color:#fbbf24;font-size:10.5px;">' + t.rank + '</span></div>' +
+                    '<div style="text-align:right;color:#f87171;font-weight:800;font-size:11.5px;">' + Math.round(t.bonus).toLocaleString() + '원</div>' +
+                    '</div>';
+            });
+
+            pop.innerHTML = html;
+            document.body.appendChild(pop);
+
+            var closeBtn = document.getElementById('bs-no-sales-pop-close');
+            if (closeBtn) closeBtn.onclick = function() { pop.remove(); };
+
+            pop.querySelectorAll('[data-jump-id]').forEach(function(row) {
+                row.onclick = function() {
+                    jumpToPartnerCard(row.getAttribute('data-jump-id'));
+                    pop.remove();
+                };
+            });
+        };
+
+        document.body.appendChild(btn);
+    }
+
+    async function runDirectorScanOnce(force) {
+        if (isScanning) return;
+
+        var pool = typeof window.getUniqueMembers === 'function'
+            ? window.getUniqueMembers()
+            : (Array.isArray(window.flatMembersData) ? window.flatMembersData : []);
+        if (!pool.length) return;
+
+        var term = getCurrentTermRange();
+        var termKey = term.start + '~' + term.end;
+        if (!force && lastScannedTermKey === termKey) {
+            renderSummaryFloatingButton(cachedTargets);
+            return;
+        }
+
+        isScanning = true;
+        scanApiCache = {};
+        try {
+            var salesSet = buildCurrentTermSalesSet(term);
+            var candidates = pool.filter(function(m) {
+                var rank = m.rank_name || m.rank || m.title || '';
+                if (!isDirectorOrAbove(rank)) return false;
+                var mId = m.member_id || m.id || m.memberId || '';
+                return mId && !salesSet[normId(mId)];
+            });
+
+            var prevSelectedId = window.currentSelectedId;
+            var found = [];
+
+            for (var i = 0; i < candidates.length; i++) {
+                var m = candidates[i];
+                var mId = m.member_id || m.id || m.memberId || '';
+                var bonus = 0;
+
+                if (typeof window.calculateLocalPerformance === 'function') {
+                    try {
+                        var res = await window.calculateLocalPerformance(mId);
+                        bonus = extractBonusAmount(res, term)
+                            || extractBonusAmount(window.perfData, term)
+                            || extractBonusAmount(window.currentPerfData, term);
+                    } catch (e) {}
+                }
+
+                if (bonus > 0) {
+                    found.push({
+                        id: mId,
+                        name: m.name || m.member_name || '-',
+                        rank: String(m.rank_name || m.rank || m.title || '').toUpperCase(),
+                        bonus: bonus,
+                        termStart: term.start,
+                        termEnd: term.end
+                    });
+                }
+            }
+
+            if (prevSelectedId && typeof window.calculateLocalPerformance === 'function') {
+                try { await window.calculateLocalPerformance(prevSelectedId); } catch (e) {}
+            }
+
+            cachedTargets = found;
+            lastScannedTermKey = termKey;
+            renderSummaryFloatingButton(cachedTargets);
+            console.log('[Cellvia Sim] Director+ No-Sales Scan Done (' + termKey + '):', cachedTargets.length, '명', cachedTargets);
+        } finally {
+            isScanning = false;
+            scanApiCache = {};
+        }
+    }
+
+    window.getDirectorBonusNoSalesPartners = function() {
+        return cachedTargets.slice();
+    };
+    window.rescanDirectorBonusNoSales = function() {
+        return runDirectorScanOnce(true);
+    };
+
+    function buildNoSalesMailSectionHtml(list) {
+        if (!list || !list.length) return '';
+        var rows = list.map(function(item) {
+            return '<tr><td style="padding:6px 10px;border:1px solid #d1d5db;">' + item.name + '</td>' +
+                '<td style="padding:6px 10px;border:1px solid #d1d5db;">' + item.id + '</td>' +
+                '<td style="padding:6px 10px;border:1px solid #d1d5db;">' + item.rank + '</td>' +
+                '<td style="padding:6px 10px;border:1px solid #d1d5db;text-align:right;font-weight:bold;color:#dc2626;">' + Math.round(item.bonus).toLocaleString() + '원</td></tr>';
+        }).join('');
+        return '<div style="margin-top:20px;padding:14px;border:1px solid #f59e0b;border-radius:8px;background:#fffbeb;">' +
+            '<h3 style="margin:0 0 8px 0;color:#b45309;font-size:14px;">⚠️ 디렉터 이상 당기 수당 발생 / 당기 매출 없음 파트너 (' + list.length + '명)</h3>' +
+            '<table style="width:100%;border-collapse:collapse;font-size:12px;background:#ffffff;">' +
+            '<thead><tr style="background:#fef3c7;"><th style="padding:6px 10px;border:1px solid #d1d5db;">이름</th><th style="padding:6px 10px;border:1px solid #d1d5db;">회원번호</th><th style="padding:6px 10px;border:1px solid #d1d5db;">직급</th><th style="padding:6px 10px;border:1px solid #d1d5db;">당기 발생 수당</th></tr></thead>' +
+            '<tbody>' + rows + '</tbody></table></div>';
+    }
+
+    // fetch 캐시(스캔 중) + 메일 발송 자동 포함
+    if (window.fetch && !window._bsDirectorMailFetchV74_19) {
+        window._bsDirectorMailFetchV74_19 = true;
+        var origFetch = window.fetch.bind(window);
+        window.fetch = function(input, init) {
+            var url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+            var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+
+            if (isScanning && method === 'GET') {
+                var cacheKey = getCacheableScanUrlKey(url);
+                if (cacheKey) {
+                    if (scanApiCache[cacheKey]) {
+                        return Promise.resolve(new Response(scanApiCache[cacheKey].text, {
+                            status: scanApiCache[cacheKey].status,
+                            headers: { 'Content-Type': 'application/json' }
+                        }));
+                    }
+                    return origFetch(input, init).then(function(res) {
+                        var cloned = res.clone();
+                        cloned.text().then(function(txt) {
+                            if (isScanning && res.ok) {
+                                scanApiCache[cacheKey] = { status: res.status, text: txt };
+                            }
+                        }).catch(function() {});
+                        return res;
+                    });
+                }
+            }
+
+            try {
+                if (method === 'POST' && /mail|email|badge-report|report-mail|badge-send-now|badge-schedule/i.test(url)) {
+                    var payload = {};
+                    if (init && typeof init.body === 'string' && init.body.trim()) {
+                        try { payload = JSON.parse(init.body); } catch (e) { payload = {}; }
+                    }
+                    var noSalesList = window.getDirectorBonusNoSalesPartners();
+                    if (noSalesList.length > 0) {
+                        payload.directorNoSalesPartners = noSalesList;
+                        if (typeof payload.html === 'string' && payload.html.indexOf('당기 매출 없음 파트너') === -1) {
+                            payload.html += buildNoSalesMailSectionHtml(noSalesList);
+                        }
+                        if (typeof payload.body === 'string' && payload.body.indexOf('당기 매출 없음 파트너') === -1) {
+                            payload.body += buildNoSalesMailSectionHtml(noSalesList);
+                        }
+                        var headers = new Headers((init && init.headers) || (input && input.headers) || {});
+                        if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+                        init = Object.assign({}, init || {}, {
+                            headers: headers,
+                            body: JSON.stringify(payload)
+                        });
+                        console.log('📧 [Cellvia Sim] 메일 요청에 당기매출없음 ' + noSalesList.length + '명 첨부 완료:', url);
+                    }
+                }
+            } catch (e) {}
+            return origFetch(input, init);
+        };
+    }
+
+    document.addEventListener('change', function(e) {
+        var el = e.target;
+        if (el && (el.type === 'date' || el.tagName === 'SELECT')) {
+            setTimeout(function() { runDirectorScanOnce(false); }, 400);
+        }
+    }, true);
+
+    setTimeout(function() { runDirectorScanOnce(true); }, 500);
+    console.log('[Cellvia Sim] Director+ No-Sales Summary Button + Mail Fix Loaded: Version-1.9');
 })();
