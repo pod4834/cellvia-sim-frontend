@@ -18386,7 +18386,7 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
         var btn = document.createElement('button');
         btn.id = 'bs-no-sales-summary-btn';
         btn.type = 'button';
-        btn.textContent = '⚠️ 당기매출없음 (' + targets.length + '명)';
+        btn.textContent = '⚠️ 본인당기매출없음 (' + targets.length + '명)';
         btn.title = '디렉터 이상 당기 수당 발생 · 당기 매출 없음 파트너 목록 보기';
 
         btn.onclick = function(e) {
