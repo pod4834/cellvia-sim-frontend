@@ -18589,17 +18589,20 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
     console.log('[Cellvia Sim] Director+ No-Sales Summary Button + Mail Fix Loaded: Version-1.9');
 })();
 // ============================================================================
-// [75] 📱 아이패드/태블릿 계보도 핀치 줌 보정 (두 손가락 중심점 기준 확대/축소) [Version-2]
+// [75] 📱 아이패드/태블릿 계보도 핀치 줌 보정 (중심점 고정 + 손가락 뗄 때 쏠림 방지) [Version-3]
 // ============================================================================
-(function initSmoothIpadPinchZoomV75_2() {
-    if (window._bsSmoothIpadPinchV75_2) return;
-    window._bsSmoothIpadPinchV75_2 = true;
+(function initSmoothIpadPinchZoomV75_3() {
+    if (window._bsSmoothIpadPinchV75_3) return;
+    window._bsSmoothIpadPinchV75_3 = true;
 
     var MIN_SCALE = 0.2;
     var MAX_SCALE = 2.5;
     var SENSITIVITY = 0.85; // 1.0보다 낮을수록 더 부드럽게 반응
+    var RELEASE_COOLDOWN_MS = 120; // 두 손가락 모두 뗀 직후 잔여 이동 차단 시간
 
     var pinching = false;
+    var blockSingleTouchPan = false;
+    var cooldownTimer = null;
     var startDist = 0;
     var startScale = 1;
     var startTx = 0;
@@ -18668,9 +18671,14 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
 
         t.container.addEventListener('touchstart', function(e) {
             if (e.touches && e.touches.length === 2) {
+                if (cooldownTimer) {
+                    clearTimeout(cooldownTimer);
+                    cooldownTimer = null;
+                }
                 e.preventDefault();
                 e.stopImmediatePropagation();
                 pinching = true;
+                blockSingleTouchPan = true;
                 startDist = getTouchDist(e.touches[0], e.touches[1]);
 
                 var rect = t.container.getBoundingClientRect();
@@ -18685,11 +18693,21 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
 
                 prevTransition = t.stage.style.transition;
                 t.stage.style.transition = 'none';
+            } else if (blockSingleTouchPan) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
             }
         }, { passive: false, capture: true });
 
         t.container.addEventListener('touchmove', function(e) {
+            // 핀치 종료 직후 남아 있는 1손가락 움직임 차단 (쏠림 방지)
+            if (blockSingleTouchPan && !pinching) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                return;
+            }
             if (!pinching || !e.touches || e.touches.length !== 2) return;
+
             e.preventDefault();
             e.stopImmediatePropagation();
 
@@ -18701,7 +18719,6 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
             var nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, startScale * dampedRatio));
             var actualRatio = nextScale / startScale;
 
-            // 두 손가락 중심점을 고정한 채 확대/축소되도록 tx, ty 동시 보정
             var rect = t.container.getBoundingClientRect();
             var currMid = getTouchMid(e.touches[0], e.touches[1], rect);
             var nextTx = currMid.x - (startMidX - startTx) * actualRatio;
@@ -18710,17 +18727,40 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
             applyTransform(t.stage, nextScale, nextTx, nextTy);
         }, { passive: false, capture: true });
 
+        // Pointer 이벤트 기반 패닝이 남아 있는 경우 함께 차단
+        t.container.addEventListener('pointermove', function(e) {
+            if (pinching || blockSingleTouchPan) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            }
+        }, { passive: false, capture: true });
+
         function endPinch(e) {
-            if (!pinching) return;
-            if (!e.touches || e.touches.length < 2) {
+            var remaining = e.touches ? e.touches.length : 0;
+
+            if (pinching && remaining < 2) {
                 pinching = false;
                 t.stage.style.transition = prevTransition || '';
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            } else if (blockSingleTouchPan) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            }
+
+            // 두 손가락이 모두 화면에서 떨어진 뒤 짧은 쿨다운 후 일반 드래그 허용
+            if (blockSingleTouchPan && remaining === 0) {
+                if (cooldownTimer) clearTimeout(cooldownTimer);
+                cooldownTimer = setTimeout(function() {
+                    blockSingleTouchPan = false;
+                    cooldownTimer = null;
+                }, RELEASE_COOLDOWN_MS);
             }
         }
 
-        t.container.addEventListener('touchend', endPinch, { passive: true, capture: true });
-        t.container.addEventListener('touchcancel', endPinch, { passive: true, capture: true });
-        console.log('[Cellvia Sim] Smooth iPad Pinch Zoom (Midpoint Anchored) Loaded: Version-75.2');
+        t.container.addEventListener('touchend', endPinch, { passive: false, capture: true });
+        t.container.addEventListener('touchcancel', endPinch, { passive: false, capture: true });
+        console.log('[Cellvia Sim] Smooth iPad Pinch Zoom (No Release Drift) Loaded: Version-75.3');
         return true;
     }
 
