@@ -18588,3 +18588,239 @@ if (typeof window.clampPanYToTopBoundary === 'function') {
     setTimeout(function() { runDirectorScanOnce(true); }, 500);
     console.log('[Cellvia Sim] Director+ No-Sales Summary Button + Mail Fix Loaded: Version-1.9');
 })();
+// ============================================================================
+// [75] 📱 아이패드/태블릿 계보도 핀치 줌 보정 (두 손가락 중심점 기준 확대/축소) [Version-2]
+// ============================================================================
+(function initSmoothIpadPinchZoomV75_2() {
+    if (window._bsSmoothIpadPinchV75_2) return;
+    window._bsSmoothIpadPinchV75_2 = true;
+
+    var MIN_SCALE = 0.2;
+    var MAX_SCALE = 2.5;
+    var SENSITIVITY = 0.85; // 1.0보다 낮을수록 더 부드럽게 반응
+
+    var pinching = false;
+    var startDist = 0;
+    var startScale = 1;
+    var startTx = 0;
+    var startTy = 0;
+    var startMidX = 0;
+    var startMidY = 0;
+    var prevTransition = '';
+
+    function getCanvasTargets() {
+        var container = document.getElementById('canvas-container')
+            || document.getElementById('tree-container')
+            || document.querySelector('.canvas-container, .tree-viewport, #viewport, main');
+        var stage = document.getElementById('tree-canvas')
+            || document.getElementById('org-tree')
+            || document.getElementById('tree-wrapper')
+            || document.querySelector('.tree-canvas, .org-tree, #canvas');
+        return { container: container, stage: stage };
+    }
+
+    function readTransform(el) {
+        var st = window.getComputedStyle(el).transform;
+        if (!st || st === 'none') return { scale: 1, tx: 0, ty: 0 };
+        var m = st.match(/matrix\(([^)]+)\)/);
+        if (!m) return { scale: 1, tx: 0, ty: 0 };
+        var vals = m[1].split(',').map(Number);
+        return {
+            scale: Math.hypot(vals[0], vals[1]) || 1,
+            tx: vals[4] || 0,
+            ty: vals[5] || 0
+        };
+    }
+
+    function getTouchDist(t1, t2) {
+        return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+    }
+
+    function getTouchMid(t1, t2, containerRect) {
+        return {
+            x: ((t1.clientX + t2.clientX) / 2) - containerRect.left,
+            y: ((t1.clientY + t2.clientY) / 2) - containerRect.top
+        };
+    }
+
+    function applyTransform(stage, scale, tx, ty) {
+        stage.style.transform = 'translate(' + tx + 'px, ' + ty + 'px) scale(' + scale + ')';
+        if (typeof window.currentScale === 'number') window.currentScale = scale;
+        if (typeof window.scale === 'number') window.scale = scale;
+        if (typeof window.zoomLevel === 'number') window.zoomLevel = scale;
+        if (typeof window.panX === 'number') window.panX = tx;
+        if (typeof window.panY === 'number') window.panY = ty;
+        if (typeof window.translateX === 'number') window.translateX = tx;
+        if (typeof window.translateY === 'number') window.translateY = ty;
+    }
+
+    function bindPinch() {
+        var t = getCanvasTargets();
+        if (!t.container || !t.stage) return false;
+
+        t.container.style.touchAction = 'none';
+
+        ['gesturestart', 'gesturechange', 'gestureend'].forEach(function(evtName) {
+            t.container.addEventListener(evtName, function(e) {
+                e.preventDefault();
+            }, { passive: false, capture: true });
+        });
+
+        t.container.addEventListener('touchstart', function(e) {
+            if (e.touches && e.touches.length === 2) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                pinching = true;
+                startDist = getTouchDist(e.touches[0], e.touches[1]);
+
+                var rect = t.container.getBoundingClientRect();
+                var mid = getTouchMid(e.touches[0], e.touches[1], rect);
+                startMidX = mid.x;
+                startMidY = mid.y;
+
+                var cur = readTransform(t.stage);
+                startScale = cur.scale;
+                startTx = cur.tx;
+                startTy = cur.ty;
+
+                prevTransition = t.stage.style.transition;
+                t.stage.style.transition = 'none';
+            }
+        }, { passive: false, capture: true });
+
+        t.container.addEventListener('touchmove', function(e) {
+            if (!pinching || !e.touches || e.touches.length !== 2) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+
+            var currDist = getTouchDist(e.touches[0], e.touches[1]);
+            if (startDist <= 0) return;
+
+            var rawRatio = currDist / startDist;
+            var dampedRatio = 1 + (rawRatio - 1) * SENSITIVITY;
+            var nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, startScale * dampedRatio));
+            var actualRatio = nextScale / startScale;
+
+            // 두 손가락 중심점을 고정한 채 확대/축소되도록 tx, ty 동시 보정
+            var rect = t.container.getBoundingClientRect();
+            var currMid = getTouchMid(e.touches[0], e.touches[1], rect);
+            var nextTx = currMid.x - (startMidX - startTx) * actualRatio;
+            var nextTy = currMid.y - (startMidY - startTy) * actualRatio;
+
+            applyTransform(t.stage, nextScale, nextTx, nextTy);
+        }, { passive: false, capture: true });
+
+        function endPinch(e) {
+            if (!pinching) return;
+            if (!e.touches || e.touches.length < 2) {
+                pinching = false;
+                t.stage.style.transition = prevTransition || '';
+            }
+        }
+
+        t.container.addEventListener('touchend', endPinch, { passive: true, capture: true });
+        t.container.addEventListener('touchcancel', endPinch, { passive: true, capture: true });
+        console.log('[Cellvia Sim] Smooth iPad Pinch Zoom (Midpoint Anchored) Loaded: Version-75.2');
+        return true;
+    }
+
+    if (!bindPinch()) {
+        window.addEventListener('load', bindPinch);
+        setTimeout(bindPinch, 1000);
+    }
+})();
+// ============================================================================
+// [76] 📱 아이패드/태블릿 플로팅 창(매출기간검색·내비게이터 등) 헤더 터치 드래그 지원
+// ============================================================================
+(function initIpadModalTouchDragV76() {
+    if (window._bsIpadModalTouchDragV76) return;
+    window._bsIpadModalTouchDragV76 = true;
+
+    var activeHeader = null;
+    var activeTouchId = null;
+
+    function isInteractiveEl(el) {
+        return !!(el && el.closest && el.closest('button, input, select, textarea, a, label, [role="button"], .close-btn'));
+    }
+
+    function findDraggableHeader(target) {
+        var el = target;
+        for (var i = 0; i < 4 && el && el !== document.body; i++) {
+            var style = window.getComputedStyle(el);
+            var isMoveCursor = style.cursor === 'move' || style.cursor === 'grab' || style.cursor === 'grabbing';
+            var isHeaderEl = (el.id && /header|head|title|drag|nav/i.test(el.id))
+                || (typeof el.className === 'string' && /header|head|title|drag|handle/i.test(el.className));
+
+            if (isMoveCursor || isHeaderEl) {
+                var win = el.closest('[style*="position: fixed"], [style*="position:fixed"], [style*="position: absolute"], [style*="position:absolute"]') || el.parentElement;
+                if (win && win !== document.body) {
+                    var winPos = window.getComputedStyle(win).position;
+                    if (winPos === 'fixed' || winPos === 'absolute') {
+                        return el;
+                    }
+                }
+            }
+            el = el.parentElement;
+        }
+        return null;
+    }
+
+    function fireMouseEvent(type, target, touch) {
+        var evt = new MouseEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            view: window,
+            clientX: touch.clientX,
+            clientY: touch.clientY,
+            screenX: touch.screenX,
+            screenY: touch.screenY,
+            button: 0,
+            buttons: type === 'mouseup' ? 0 : 1
+        });
+        target.dispatchEvent(evt);
+    }
+
+    document.addEventListener('touchstart', function(e) {
+        if (!e.touches || e.touches.length !== 1) return;
+        if (isInteractiveEl(e.target)) return;
+
+        var header = findDraggableHeader(e.target);
+        if (!header) return;
+
+        activeHeader = header;
+        activeTouchId = e.touches[0].identifier;
+        header.style.touchAction = 'none';
+
+        fireMouseEvent('mousedown', header, e.touches[0]);
+    }, { passive: true, capture: true });
+
+    document.addEventListener('touchmove', function(e) {
+        if (!activeHeader || !e.touches || e.touches.length !== 1) return;
+        var touch = null;
+        for (var i = 0; i < e.touches.length; i++) {
+            if (e.touches[i].identifier === activeTouchId) {
+                touch = e.touches[i];
+                break;
+            }
+        }
+        if (!touch) return;
+
+        e.preventDefault();
+        fireMouseEvent('mousemove', document, touch);
+    }, { passive: false, capture: true });
+
+    function endTouchDrag(e) {
+        if (!activeHeader) return;
+        var touch = (e.changedTouches && e.changedTouches[0]) || null;
+        if (touch) {
+            fireMouseEvent('mouseup', document, touch);
+        }
+        activeHeader = null;
+        activeTouchId = null;
+    }
+
+    document.addEventListener('touchend', endTouchDrag, { passive: true, capture: true });
+    document.addEventListener('touchcancel', endTouchDrag, { passive: true, capture: true });
+
+    console.log('[Cellvia Sim] iPad Modal/Navigator Touch Drag Loaded: Version-76');
+})();
